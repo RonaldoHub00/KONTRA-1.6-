@@ -49,8 +49,6 @@ class LoadoutWindow : Window
         new Weapon("fiveseven", "Five-SeveN", "fiveseven", "Leve e com pente de 20."),
     };
 
-    static readonly FontFamily Font = new FontFamily("Bahnschrift SemiBold Condensed, Impact");
-
     readonly string cstrike;
     Weapon primary, secondary;
     bool primaryTab = true;
@@ -78,7 +76,7 @@ class LoadoutWindow : Window
     {
         int fails = 0;
         foreach (var w in Primaries.Concat(Secondaries)) {
-            var b = LoadTga(Path.Combine(cs, "gfx\\vgui\\" + w.Img + ".tga"));
+            var b = Ui.LoadTga(Path.Combine(cs, "gfx\\vgui\\" + w.Img + ".tga"));
             if (b == null || b.PixelWidth < 64) { Console.WriteLine("FALHOU " + w.Img); fails++; }
         }
         Console.WriteLine(fails == 0 ? "ok" : fails + " falhas");
@@ -99,9 +97,9 @@ class LoadoutWindow : Window
         Content = new Viewbox { Child = root };
 
         // Fundo: parede de tijolos + foco de luz + vinheta
-        root.Children.Add(new Rectangle { Fill = BrickBrush() });
-        root.Children.Add(new Rectangle { Fill = Radial(0.5, 0.45, 0.42, Color.FromArgb(110, 255, 244, 225), Color.FromArgb(0, 255, 244, 225)) });
-        root.Children.Add(new Rectangle { Fill = Radial(0.5, 0.5, 0.75, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(235, 0, 0, 0)) });
+        root.Children.Add(new Rectangle { Fill = Ui.BrickBrush() });
+        root.Children.Add(new Rectangle { Fill = Ui.Radial(0.5, 0.45, 0.42, Color.FromArgb(110, 255, 244, 225), Color.FromArgb(0, 255, 244, 225)) });
+        root.Children.Add(new Rectangle { Fill = Ui.Radial(0.5, 0.5, 0.75, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(235, 0, 0, 0)) });
 
         // Arma no centro, inclinada, com sombra projetada na parede
         weaponImg.Width = 820; weaponImg.Height = 260;
@@ -119,15 +117,15 @@ class LoadoutWindow : Window
         var title = new StackPanel { Margin = new Thickness(36, 28, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(new Rectangle { Width = 9, Height = 74, Fill = Brushes.White, Margin = new Thickness(0, 6, 14, 0) });
-        row.Children.Add(Text("LOADOUT", 88, Brushes.White));
+        row.Children.Add(Ui.Text("LOADOUT", 88, Brushes.White));
         title.Children.Add(row);
-        var sub = Text("GERENCIAR INVENTÁRIO", 20, new SolidColorBrush(Color.FromRgb(170, 170, 170)));
+        var sub = Ui.Text("GERENCIAR INVENTÁRIO", 20, new SolidColorBrush(Color.FromRgb(170, 170, 170)));
         sub.FontStyle = FontStyles.Italic; sub.Margin = new Thickness(4, -6, 0, 0);
         title.Children.Add(sub);
         root.Children.Add(title);
 
         // Resumo do loadout
-        status.FontFamily = Font; status.FontSize = 22; status.Foreground = new SolidColorBrush(Color.FromRgb(225, 225, 225));
+        status.FontFamily = Ui.Font; status.FontSize = 22; status.Foreground = new SolidColorBrush(Color.FromRgb(225, 225, 225));
         status.Margin = new Thickness(40, 0, 0, 168);
         status.HorizontalAlignment = HorizontalAlignment.Left; status.VerticalAlignment = VerticalAlignment.Bottom;
         root.Children.Add(status);
@@ -136,13 +134,13 @@ class LoadoutWindow : Window
         var bar = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 40, 26) };
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
         foreach (var t in new[] { tabPrim, tabSec }) {
-            t.FontFamily = Font; t.Margin = new Thickness(0, 0, 18, 0); t.Cursor = Cursors.Hand;
+            t.FontFamily = Ui.Font; t.Margin = new Thickness(0, 0, 18, 0); t.Cursor = Cursors.Hand;
             t.VerticalAlignment = VerticalAlignment.Bottom;
             tabs.Children.Add(t);
         }
         tabPrim.MouseLeftButtonUp += (s, e) => SetTab(true);
         tabSec.MouseLeftButtonUp += (s, e) => SetTab(false);
-        var faca = Text("Faca: sempre equipada", 16, new SolidColorBrush(Color.FromRgb(140, 140, 140)));
+        var faca = Ui.Text("Faca: sempre equipada", 16, new SolidColorBrush(Color.FromRgb(140, 140, 140)));
         faca.VerticalAlignment = VerticalAlignment.Bottom;
         tabs.Children.Add(faca);
         bar.Children.Add(tabs);
@@ -188,8 +186,8 @@ class LoadoutWindow : Window
         foreach (var w in list) {
             bool sel = w == current;
             var panel = new StackPanel();
-            panel.Children.Add(Text(w.Name, 22, sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(210, 210, 210))));
-            var d = Text("\"" + w.Desc + "\"", 13, new SolidColorBrush(Color.FromRgb(150, 150, 150)));
+            panel.Children.Add(Ui.Text(w.Name, 22, sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(210, 210, 210))));
+            var d = Ui.Text("\"" + w.Desc + "\"", 13, new SolidColorBrush(Color.FromRgb(150, 150, 150)));
             d.FontFamily = new FontFamily("Segoe UI"); d.FontStyle = FontStyles.Italic; d.TextWrapping = TextWrapping.Wrap;
             panel.Children.Add(d);
             var card = new Border {
@@ -222,7 +220,7 @@ class LoadoutWindow : Window
 
     void ShowWeapon(Weapon w)
     {
-        weaponImg.Source = LoadTga(Path.Combine(cstrike, "gfx\\vgui\\" + w.Img + ".tga"));
+        weaponImg.Source = Ui.LoadTga(Path.Combine(cstrike, "gfx\\vgui\\" + w.Img + ".tga"));
         weaponImg.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
         status.Text = "PRIMÁRIA: " + primary.Name.ToUpper() + "  /  SECUNDÁRIA: " + secondary.Name.ToUpper() + "  /  FACA";
     }
@@ -249,53 +247,4 @@ class LoadoutWindow : Window
         File.WriteAllText(IniPath, "primary=" + primary.Id + "\r\nsecondary=" + secondary.Id + "\r\n");
     }
 
-    // ---- desenho ------------------------------------------------------------
-    static TextBlock Text(string s, double size, Brush color)
-    {
-        return new TextBlock { Text = s, FontSize = size, Foreground = color, FontFamily = Font };
-    }
-
-    static Brush Radial(double cx, double cy, double r, Color inner, Color outer)
-    {
-        var b = new RadialGradientBrush(inner, outer) { Center = new Point(cx, cy), GradientOrigin = new Point(cx, cy), RadiusX = r, RadiusY = r * 1.25 };
-        return b;
-    }
-
-    static Brush BrickBrush()
-    {
-        // um bloco de 2 fileiras (a de baixo deslocada meio tijolo), repetido
-        var mortar = new Pen(new SolidColorBrush(Color.FromRgb(34, 34, 34)), 4);
-        var g = new GeometryGroup();
-        g.Children.Add(new LineGeometry(new Point(0, 0), new Point(140, 0)));
-        g.Children.Add(new LineGeometry(new Point(0, 40), new Point(140, 40)));
-        g.Children.Add(new LineGeometry(new Point(0, 0), new Point(0, 40)));
-        g.Children.Add(new LineGeometry(new Point(70, 40), new Point(70, 80)));
-        var bricks = new GeometryDrawing(new SolidColorBrush(Color.FromRgb(74, 72, 70)), mortar, new RectangleGeometry(new Rect(0, 0, 140, 80)));
-        var dg = new DrawingGroup();
-        dg.Children.Add(bricks);
-        dg.Children.Add(new GeometryDrawing(null, mortar, g));
-        return new DrawingBrush(dg) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 140, 80), ViewportUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, 140, 80), ViewboxUnits = BrushMappingMode.Absolute };
-    }
-
-    // TGA 24/32 bits sem compressao -> imagem WPF.
-    // shortcut: nao le TGA com RLE; todas as gfx/vgui do CS 1.6 sao sem compressao.
-    static BitmapSource LoadTga(string path)
-    {
-        if (!File.Exists(path)) return null;
-        var d = File.ReadAllBytes(path);
-        int type = d[2], w = d[12] | d[13] << 8, h = d[14] | d[15] << 8, bp = d[16] / 8;
-        bool topDown = (d[17] & 0x20) != 0;
-        if (type != 2 || (bp != 3 && bp != 4)) return null;
-        int o = 18 + d[0];
-        var px = new byte[w * h * 4];
-        for (int y = 0; y < h; y++) {
-            int sy = topDown ? y : h - 1 - y;
-            for (int x = 0; x < w; x++) {
-                int s = o + (sy * w + x) * bp, t = (y * w + x) * 4;
-                px[t] = d[s]; px[t + 1] = d[s + 1]; px[t + 2] = d[s + 2];
-                px[t + 3] = bp == 4 ? d[s + 3] : (byte)255;
-            }
-        }
-        return BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4);
-    }
 }

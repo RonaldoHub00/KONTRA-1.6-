@@ -33,12 +33,7 @@ foreach ($sma in Get-ChildItem (Join-Path $repo "plugins") -Filter *.sma) {
 
 # --- 1b) Launcher: compila launcher\Kontra.cs -> KONTRA.exe na raiz do MOD ---
 # Usa o csc.exe do .NET Framework 4 que ja vem no Windows (nada para instalar).
-$fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
-$wpf = "$fw\WPF"
-& "$fw\csc.exe" /nologo /target:winexe /optimize "/out:$(Join-Path $ModDir 'KONTRA.exe')" `
-    "/r:$wpf\PresentationFramework.dll" "/r:$wpf\PresentationCore.dll" "/r:$wpf\WindowsBase.dll" "/r:$fw\System.Xaml.dll" `
-    (Join-Path $repo "launcher\Kontra.cs") | Out-Host
-if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o launcher" }
+& (Join-Path $repo "tools\build-launcher.ps1") -Out (Join-Path $ModDir "KONTRA.exe")
 
 # --- 2) Configs (arquivos inteiros nossos) ----------------------------------
 Copy-Item (Join-Path $repo "configs\amxmodx\plugins.ini") (Join-Path $cstrike "addons\amxmodx\configs\plugins.ini") -Force
