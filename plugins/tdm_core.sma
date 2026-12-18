@@ -336,19 +336,42 @@ applyBotLevel()
     log_amx("BOTS: nivel %d", g_botLevel);
 }
 
-// Remove tudo que lembra objetivo: C4, refens, VIP, zonas de compra/resgate
+// Tudo que lembra objetivo: C4, refens, VIP, zonas de compra/resgate
+new const OBJECTIVES[][] = {
+    "hostage_entity", "monster_scientist", "info_vip_start", "weapon_c4",
+    "func_buyzone", "func_bomb_target", "func_hostage_rescue", "func_vip_safetyzone",
+    "info_bomb_target", "info_hostage_rescue"
+};
+
+// Os objetivos do mapa nem chegam a nascer. Remover refens depois que o mapa
+// carregou derrubava o jogo em mapas de refem (ex.: cs_747): o YaPB e o ReGameDLL
+// ja guardavam ponteiros para eles.
+public plugin_precache()
+{
+    register_forward(FM_Spawn, "fwSpawn");
+}
+
+public fwSpawn(ent)
+{
+    if (!pev_valid(ent)) return FMRES_IGNORED;
+    new cls[32];
+    pev(ent, pev_classname, cls, charsmax(cls));
+    if (equal(cls, "weapon_c4")) return FMRES_IGNORED;   // C4 do jogador: removida depois
+    for (new i = 0; i < sizeof OBJECTIVES; i++) {
+        if (equal(cls, OBJECTIVES[i])) {
+            engfunc(EngFunc_RemoveEntity, ent);
+            return FMRES_SUPERCEDE;
+        }
+    }
+    return FMRES_IGNORED;
+}
+
 removeObjectives()
 {
-    new const classes[][] = {
-        "hostage_entity", "info_vip_start", "weapon_c4",
-        "func_buyzone", "func_bomb_target", "func_hostage_rescue", "func_vip_safetyzone",
-        "info_bomb_target", "info_hostage_rescue"
-    };
-
     new ent;
-    for (new i = 0; i < sizeof classes; i++) {
+    for (new i = 0; i < sizeof OBJECTIVES; i++) {
         ent = -1;
-        while ((ent = engfunc(EngFunc_FindEntityByString, ent, "classname", classes[i])) > 0)
+        while ((ent = engfunc(EngFunc_FindEntityByString, ent, "classname", OBJECTIVES[i])) > 0)
             engfunc(EngFunc_RemoveEntity, ent);
     }
 }
