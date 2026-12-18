@@ -244,7 +244,7 @@ public taskSetup()
 // nivel dos bots sorteado pelo launcher (carreira); yb_difficulty vale tambem para bots ja criados
 applyBotLevel()
 {
-    if (g_botLevel < 1 || g_botLevel > 3) return;
+    if (g_botLevel < 1 || g_botLevel > 3 || get_cvar_num("yb_difficulty") == g_botLevel) return;
     set_cvar_num("yb_difficulty", g_botLevel);
     log_amx("BOTS: nivel %d", g_botLevel);
 }

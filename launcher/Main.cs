@@ -16,6 +16,14 @@ static class Program
     static void Main(string[] args)
     {
         string cs = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cstrike");
+        // so um launcher por vez: dois abertos sobrescreviam o save um do outro
+        bool first;
+        var single = new System.Threading.Mutex(true, "KONTRA16_Launcher", out first);
+        if (!first && args.Length == 0) {
+            MessageBox.Show("O KONTRA 1.6 já está aberto.", "KONTRA 1.6");
+            return;
+        }
+        GC.KeepAlive(single);
         if (args.Contains("--teste")) { Environment.Exit(LoadoutPage.SelfTest(cs)); }
         if (args.Contains("--teste-mapas")) { Environment.Exit(Data.SelfTestMapNames()); }
         if (args.Contains("--teste-carreira")) { Data.Load(); Environment.Exit(CareerEngine.SelfTest()); } // usa os times reais

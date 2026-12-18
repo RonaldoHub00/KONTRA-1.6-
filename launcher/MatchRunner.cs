@@ -76,6 +76,23 @@ public static class MatchRunner
         }
     }
 
+    // Resultado que ficou no disco sem o launcher registrar (ex.: launcher fechado durante o jogo).
+    // So vale se o match_config.ini for desta partida (mesmos times e mapa); o arquivo e consumido.
+    public static MatchResult TakePendingResult(string teamT, string teamCT, string map)
+    {
+        string tdm = Path.Combine(Data.Cstrike, "tdm");
+        string cfg = Path.Combine(tdm, "match_config.ini"), res = Path.Combine(tdm, "match_result.ini");
+        if (!File.Exists(cfg) || !File.Exists(res)) return null;
+        var kv = File.ReadAllLines(cfg).Select(l => l.Split(new[] { '=' }, 2)).Where(p => p.Length == 2)
+            .GroupBy(p => p[0].Trim().ToLower()).ToDictionary(g => g.Key, g => g.Last()[1].Trim());
+        Func<string, string> get = k => kv.ContainsKey(k) ? kv[k] : "";
+        if (get("logo_t") != teamT || get("logo_ct") != teamCT || get("map") != map) return null;
+        var r = ReadResult(res);
+        if (r.Aborted) return null;
+        File.Delete(res);
+        return r;
+    }
+
     static MatchResult ReadResult(string path)
     {
         if (!File.Exists(path)) return new MatchResult { Aborted = true };

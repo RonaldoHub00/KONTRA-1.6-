@@ -423,6 +423,9 @@ public class CareerPage : Grid
             SeriesResult(s);
             return;
         }
+        // partida jogada mas nao registrada (launcher fechado ou aberto duas vezes): registra agora
+        var pending = MatchRunner.TakePendingResult(s.A, s.B, next.Map);
+        if (pending != null) { Record(s, next, pending); return; }
         int idx = s.Maps.IndexOf(next) + 1;
         var p = SeriesBody(s);
         var line = Ui.Text("Mapa " + idx + ": " + Data.MapName(next.Map) + " — " + CareerKit.Name(s.A) + " vs " + CareerKit.Name(s.B), 30, Brushes.White);
@@ -446,11 +449,16 @@ public class CareerPage : Grid
         MatchRunner.BotLevel = s.BotLevel;
         MatchRunner.Play(Data.Find(s.A), Data.Find(s.B), g.Map, r => {
             if (r == null || r.Aborted) { Aborted(s, g); return; }
-            g.ScoreA = r.ScoreT; g.ScoreB = r.ScoreCT; // meu time e sempre o lado T
-            g.Winner = r.Winner == "T" ? s.A : s.B;
-            Save();
-            Play(s);
+            Record(s, g, r);
         });
+    }
+
+    void Record(SeriesState s, MapGame g, MatchResult r)
+    {
+        g.ScoreA = r.ScoreT; g.ScoreB = r.ScoreCT; // meu time e sempre o lado T
+        g.Winner = r.Winner == "T" ? s.A : s.B;
+        Save();
+        Play(s);
     }
 
     void Aborted(SeriesState s, MapGame g)
