@@ -1,0 +1,67 @@
+# KONTRA 1.6 - repositório PÚBLICO: nada de arquivos do jogo, mapas, logos reais ou segredos.
+# Abordagem: ignora binários/mídia por extensão e por pasta; o que é nosso entra explicitamente.
+
+# Binários e pacotes (Valve, engine, AMXX, Metamod, YaPB, ReHLDS...)
+*.exe
+*.dll
+*.so
+*.dylib
+*.amxx
+*.zip
+*.7z
+*.rar
+*.msi
+*.mdmp
+*.dmp
+
+# Conteúdo do jogo: mapas, texturas, modelos, sons, sprites
+*.bsp
+*.res
+*.nav
+*.wad
+*.mdl
+*.spr
+*.wav
+*.mp3
+*.tga
+*.bmp
+*.graph
+*.pmx
+
+# Logos reais dos times (cada usuário usa os seus; o conversor gera os sprites)
+logos/
+TIMES*/
+tdm_logo_*.spr
+*.png
+!assets/**/*.png
+
+# Pastas de trabalho e do jogo
+cstrike/
+hlserver/
+crashes/
+_cs_stack_*/
+
+# Logs, saves, resultados de partida
+*.log
+*.sav
+save/
+saves/
+match_result.ini
+loadout.ini
+match_config.ini
+
+# Segredos
+.env
+*.pem
+*.key
+*token*
+*password*
+*secret*
+
+# Build local
+build/
+*.tmp
+
+# Assets NOSSOS (sprites/sons criados para o mod, em assets/) podem ir para o repo
+!assets/
+!assets/**
