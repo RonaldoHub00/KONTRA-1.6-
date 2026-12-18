@@ -5,7 +5,7 @@
   Seguranca: nada dos zips e executado. Cada zip e extraido numa pasta temporaria nova,
   so arquivos .mdl/.png/.wav, sem caminhos absolutos ou "..". Todo .mdl precisa comecar com "IDST".
   Gera: cstrike\models\kontra\knives\<id>.mdl, kontra\knives\<id>.png,
-        kontra\knives.json (launcher) e cstrike\tdm\knives.ini (plugin kontra_knives).
+        kontra\knives.json (launcher) e cstrike\tdm\knives.ini (plugin kontra_skins).
   Pode rodar de novo quantas vezes quiser: o resultado e o mesmo.
 #>
 param(

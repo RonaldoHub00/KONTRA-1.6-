@@ -30,8 +30,12 @@ O launcher grava a faca em `cstrike\tdm\loadout.ini`:
 knife=m9_bayonet_fade_sport_hedge_maze
 ```
 
-`knife=default`, sem a linha ou com um id que não existe: fica a faca original do CS. O plugin `kontra_knives` carrega só a faca escolhida, no início do mapa: trocar a faca vale a partir da próxima partida.
+`knife=default`, sem a linha ou com um id que não existe: fica a faca original do CS. O plugin `kontra_skins` carrega só a faca escolhida, no início do mapa: trocar a faca vale a partir da próxima partida.
 
 ## Repositório
 
 Modelos, sons e imagens das facas são de terceiros e nunca entram no repositório (o `.gitignore` já ignora `*.mdl`, `*.wav` e `*.png`). Cada usuário instala as suas.
+
+## Skins de armas
+
+Coloque os pacotes de skins (.zip, .rar ou .7z) na pasta Downloads e rode `tools\import-skins.ps1` (precisa do 7-Zip). No Loadout, escolha a arma e depois a skin na linha **SKIN**; a escolha vai para `loadout.ini` como `skin_<arma>=<id>`. Os modelos ficam só na pasta do jogo, nunca no repositório.
