@@ -1,5 +1,6 @@
-﻿// KONTRA 1.6 - telas da carreira: escolha de time, hub, veto, partida, resumo e chave.
+﻿// KONTRA 1.6 - telas da carreira no estilo HLTV: saves, hub com abas, veto, partida e resumo.
 // A logica fica no CareerEngine (Career.cs); aqui so desenho e fluxo de telas.
+// Chave (suico + playoffs) em HltvBracket.cs; ranking, estatisticas, calendario e perfil do time em HltvPages.cs.
 // C# 5 (csc do .NET Framework 4: sem $"", sem ?., sem =>-membros). Arquivo em UTF-8 com BOM.
 using System;
 using System.Collections.Generic;
@@ -8,85 +9,114 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
-// ---- estilo das telas da carreira (mesma linguagem visual do Loadout) -------
+// ---- pecas visuais das telas da carreira (linhas compactas estilo HLTV) ------
 static class CareerKit
 {
     public static readonly Random Rng = new Random();
-    public static readonly Brush Gold = new SolidColorBrush(Color.FromRgb(232, 186, 74));
-    public static readonly Brush Win = new SolidColorBrush(Color.FromRgb(96, 210, 120));
-    public static readonly Brush Lose = new SolidColorBrush(Color.FromRgb(230, 90, 80));
-    public static readonly Brush CardBg = new SolidColorBrush(Color.FromArgb(215, 22, 22, 22));
+    public static readonly Brush Gold = Rgb(232, 186, 74);
+    public static readonly Brush Win = Rgb(98, 196, 96);
+    public static readonly Brush Lose = Rgb(222, 82, 74);
+    public static readonly Brush Row = Argb(235, 40, 46, 56);
+    public static readonly Brush RowAlt = Argb(235, 32, 37, 46);
+    public static readonly Brush Box = Argb(225, 22, 26, 33);
+    public static readonly Brush LineBr = Rgb(84, 96, 112);
 
-    public static Brush Gray(byte v) { return new SolidColorBrush(Color.FromRgb(v, v, v)); }
+    public static Brush Rgb(byte r, byte g, byte b) { return new SolidColorBrush(Color.FromRgb(r, g, b)); }
+    public static Brush Argb(byte a, byte r, byte g, byte b) { return new SolidColorBrush(Color.FromArgb(a, r, g, b)); }
+    public static Brush Gray(byte v) { return Rgb(v, v, v); }
 
-    // Parede de tijolos + foco de luz + vinheta
-    public static void Background(Panel p)
+    // Texto de linha: centrado na vertical e cortado com "..." se faltar espaco
+    public static TextBlock T(string s, double size, Brush b)
     {
-        p.Children.Add(new Rectangle { Fill = Ui.BrickBrush() });
-        p.Children.Add(new Rectangle { Fill = Ui.Radial(0.5, 0.45, 0.42, Color.FromArgb(110, 255, 244, 225), Color.FromArgb(0, 255, 244, 225)) });
-        p.Children.Add(new Rectangle { Fill = Ui.Radial(0.5, 0.5, 0.75, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(235, 0, 0, 0)) });
+        var t = Ui.Text(s, size, b);
+        t.VerticalAlignment = VerticalAlignment.Center;
+        t.TextTrimming = TextTrimming.CharacterEllipsis;
+        return t;
     }
 
-    public static FrameworkElement Title(string t, string sub)
+    public static TextBlock Center(TextBlock t) { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; return t; }
+
+    public static E M<E>(E e, double l, double t, double r, double b) where E : FrameworkElement { e.Margin = new Thickness(l, t, r, b); return e; }
+
+    public static StackPanel HRow(params UIElement[] els)
     {
-        var title = new StackPanel { Margin = new Thickness(36, 22, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(new Rectangle { Width = 8, Height = 54, Fill = Brushes.White, Margin = new Thickness(0, 6, 12, 0) });
-        row.Children.Add(Ui.Text(t, 64, Brushes.White));
-        title.Children.Add(row);
-        var s = Ui.Text(sub, 18, Gray(170));
-        s.FontStyle = FontStyles.Italic; s.Margin = new Thickness(4, -6, 0, 0);
-        title.Children.Add(s);
-        return title;
+        var p = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var e in els) {
+            var f = e as FrameworkElement;
+            if (f != null) f.VerticalAlignment = VerticalAlignment.Center;
+            p.Children.Add(e);
+        }
+        return p;
     }
 
-    public static Border Card(UIElement child, Brush accent)
+    // Grid de uma linha: largura > 0 fixa, 0 = Auto, < 0 = proporcional (*)
+    public static Grid Cols(double[] w, params UIElement[] cells)
     {
-        return new Border { Background = CardBg, BorderBrush = accent ?? Brushes.White, BorderThickness = new Thickness(4, 0, 0, 0), Padding = new Thickness(20, 14, 20, 16), Child = child };
+        var g = new Grid();
+        foreach (var x in w)
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = x > 0 ? new GridLength(x) : x == 0 ? GridLength.Auto : new GridLength(-x, GridUnitType.Star) });
+        for (int i = 0; i < cells.Length; i++) {
+            if (cells[i] == null) continue;
+            Grid.SetColumn(cells[i], i);
+            g.Children.Add(cells[i]);
+        }
+        return g;
     }
 
-    public static Border Button(string text, bool primary, Action click)
+    public static E Click<E>(E e, Action a) where E : FrameworkElement
     {
-        var b = new Border {
-            Padding = new Thickness(22, 9, 22, 9), Margin = new Thickness(0, 0, 12, 0), Cursor = Cursors.Hand,
-            Background = primary ? Brushes.White : CardBg, BorderBrush = Brushes.White, BorderThickness = new Thickness(primary ? 0 : 4, 0, 0, 0),
-            Child = Ui.Text(text.ToUpper(), 24, primary ? Brushes.Black : Brushes.White)
-        };
-        b.MouseEnter += (s, e) => b.Opacity = 0.8;
-        b.MouseLeave += (s, e) => b.Opacity = 1;
+        e.Cursor = Cursors.Hand;
+        e.MouseLeftButtonUp += (s, x) => a();
+        Ui.Hover(e);
+        return e;
+    }
+
+    // Titulo de painel (pilula com trofeus)
+    public static FrameworkElement Section(string title)
+    {
+        return new Border { Child = Ui.GlassHeader(title), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10) };
+    }
+
+    public static FrameworkElement Trophy(double size, int place)
+    {
+        return new Border { Child = Ui.Trophy(size, place), VerticalAlignment = VerticalAlignment.Center };
+    }
+
+    // Aba de navegacao estilo HLTV: ativa = branca com barra dourada embaixo
+    public static Border Tab(string text, bool active, Action click)
+    {
+        var t = Ui.Text(text.ToUpper(), 19, active ? Brushes.White : Gray(150));
+        var b = new Border { Padding = new Thickness(14, 5, 14, 5), BorderThickness = new Thickness(0, 0, 0, 3), BorderBrush = active ? Gold : Brushes.Transparent, Background = Brushes.Transparent, Child = t, Cursor = Cursors.Hand };
+        b.MouseEnter += (s, e) => { if (!active) t.Foreground = Brushes.White; };
+        b.MouseLeave += (s, e) => { if (!active) t.Foreground = Gray(150); };
         b.MouseLeftButtonUp += (s, e) => click();
         return b;
     }
 
     // Linha de botoes no canto de baixo
-    public static StackPanel Buttons(params Border[] bs)
+    public static StackPanel Buttons(params FrameworkElement[] bs)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 0, 34) };
-        foreach (var b in bs) row.Children.Add(b);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 0, 30) };
+        foreach (var b in bs) AddButton(row, b);
         return row;
     }
 
-    public static TextBlock Center(TextBlock t) { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; return t; }
+    public static void AddButton(Panel row, FrameworkElement b)
+    {
+        b.Margin = new Thickness(0, 0, 12, 0);
+        b.MinWidth = 150;
+        row.Children.Add(b);
+    }
 
     // Logo colorido do time; sem PNG vira uma caixa com as iniciais
     public static FrameworkElement Logo(string id, double size)
     {
         var t = id == null ? null : Data.Find(id);
-        var src = t == null ? null : Data.Logo(t);
-        FrameworkElement e;
-        if (src != null) {
-            var img = new Image { Source = src, Stretch = Stretch.Uniform };
-            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-            e = img;
-        } else {
-            string s = t == null ? "?" : new string(t.Name.Where(char.IsLetterOrDigit).Take(3).ToArray()).ToUpper();
-            var tb = Ui.Text(s, size * 0.36, t == null ? Gray(110) : Brushes.White);
-            tb.HorizontalAlignment = HorizontalAlignment.Center; tb.VerticalAlignment = VerticalAlignment.Center;
-            e = new Border { Background = Gray(t == null ? (byte)35 : (byte)60), Child = tb };
-        }
+        var e = Ui.TeamLogo(t, size);
         e.Width = size; e.Height = size;
         e.VerticalAlignment = VerticalAlignment.Center;
         if (t != null) e.ToolTip = t.Name;
@@ -106,8 +136,14 @@ static class CareerKit
             case "r16": return "Oitavas de final";
             case "qf": return "Quartas de final";
             case "sf": return "Semifinal";
-            default: return "Final";
+            case "third": return "Disputa de 3º lugar";
+            default: return "Grande final";
         }
+    }
+
+    public static string ShortStage(string st)
+    {
+        return st.StartsWith("swiss-") ? "Suíço · R" + st.Substring(6) : Stage(st);
     }
 
     public static string Bo(SeriesState s) { return s.Bo == 3 ? "MD3" : "MD1"; }
@@ -122,6 +158,194 @@ static class CareerKit
     {
         if (g.PickedBy == "decider") return s.Bo == 1 ? "Sorteado" : "Decisivo";
         return g.PickedBy == me ? "Sua escolha" : "Escolha de " + Name(g.PickedBy);
+    }
+
+    // Placar da serie do ponto de vista de "team": MD1 = rounds do mapa, MD3 = mapas
+    public static string Score(SeriesState s, string team)
+    {
+        var played = s.Maps.Where(m => m.Winner != null).ToList();
+        if (played.Count == 0) return "—";
+        bool a = s.A == team;
+        if (s.Bo == 1) { var g = played[played.Count - 1]; return a ? g.ScoreA + " - " + g.ScoreB : g.ScoreB + " - " + g.ScoreA; }
+        var w = Wins(s);
+        return a ? w[0] + " - " + w[1] : w[1] + " - " + w[0];
+    }
+
+    public static string Tip(SeriesState s)
+    {
+        string tip = Name(s.A) + " vs " + Name(s.B);
+        foreach (var g in s.Maps) if (g.Winner != null) tip += "\n" + Data.MapName(g.Map) + "  " + g.ScoreA + " - " + g.ScoreB;
+        return tip;
+    }
+
+    // Uma linha de resultado (barra verde/vermelha, adversario, placar, observacao)
+    public static FrameworkElement ResultRow(SeriesState s, string team, string note, int i)
+    {
+        string opp = s.A == team ? s.B : s.A;
+        bool done = s.Winner != null, won = s.Winner == team;
+        Brush c = !done ? Gray(150) : won ? Win : Lose;
+        var row = Cols(new double[] { 4, 36, -1, 74, 190 },
+            new Rectangle { Fill = !done ? Gray(80) : c },
+            M(Logo(opp, 22), 7, 0, 7, 0),
+            T(Name(opp), 18, Brushes.White),
+            Center(T(Score(s, team), 18, c)),
+            M(T(note, 14, Gray(150)), 8, 0, 6, 0));
+        var b = new Border { Background = i % 2 == 0 ? Row : RowAlt, Height = 30, Child = row, Margin = new Thickness(0, 0, 0, 2), ToolTip = Tip(s) };
+        return b;
+    }
+
+    public static string BotText(int level)
+    {
+        return new[] { "a sortear", "Muito fácil", "Fácil", "Médio", "Difícil", "Muito difícil" }[Math.Max(0, Math.Min(5, level))];
+    }
+
+    public static Brush BotBrush(int level)
+    {
+        switch (level) {
+            case 1: return Rgb(120, 210, 140);
+            case 2: return Rgb(170, 215, 110);
+            case 3: return Rgb(240, 200, 90);
+            case 4: return Rgb(240, 140, 70);
+            case 5: return Rgb(235, 80, 70);
+            default: return Gray(170);
+        }
+    }
+
+    // Colocacao final: 1-4 exata, depois faixas (5º-8º, 9º-16º, 17º-32º)
+    public static string Placement(int p)
+    {
+        if (p == 1) return "Campeão";
+        if (p == 2) return "Vice-campeão";
+        if (p <= 4) return p + "º lugar";
+        if (p <= 8) return "5º-8º";
+        if (p <= 16) return "9º-16º";
+        return "17º-32º";
+    }
+
+    public static string TierText(EventState ev)
+    {
+        if (ev.Tier <= 0) return ev.IsMajor ? "Major" : "";
+        int t = Math.Min(3, ev.Tier);
+        return "Tier " + t + "  " + new string('★', t) + new string('☆', 3 - t);
+    }
+
+    // Posicao do time no ranking (0 = ainda sem pontos)
+    public static int RankOf(CareerState c, string id, out double pts)
+    {
+        pts = 0;
+        var r = CareerEngine.Ranking(c);
+        if (r == null) return 0;
+        int i = r.FindIndex(kv => kv.Key == id);
+        if (i < 0) return 0;
+        pts = r[i].Value;
+        return pts > 0 ? i + 1 : 0;
+    }
+
+    // ---- marcas dos eventos: selo desenhado (cor + simbolo + texto), sem logos reais
+    public static string BrandOf(EventState ev)
+    {
+        if (!string.IsNullOrEmpty(ev.Brand)) return ev.Brand.ToUpper();
+        return ev.IsMajor ? "MAJOR" : "KONTRA";
+    }
+
+    public static FrameworkElement Brand(string brand, double h)
+    {
+        Color top, bottom;
+        string glyph;
+        bool dark = false;
+        switch (brand) {
+            case "PGL": top = Color.FromRgb(214, 40, 52); bottom = Color.FromRgb(120, 12, 24); glyph = "M5,0 L10,10 L0,10 Z"; break;
+            case "IEM": top = Color.FromRgb(46, 122, 230); bottom = Color.FromRgb(16, 58, 136); glyph = "M5,0 L10,5 L5,10 L0,5 Z"; break;
+            case "BLAST": top = Color.FromRgb(255, 128, 30); bottom = Color.FromRgb(176, 62, 0); glyph = "F0 M0,5 A5,5 0 1 1 10,5 A5,5 0 1 1 0,5 Z M3,5 A2,2 0 1 0 7,5 A2,2 0 1 0 3,5 Z"; break;
+            case "EWC": top = Color.FromRgb(0, 178, 128); bottom = Color.FromRgb(0, 92, 72); glyph = "M2.5,0 H7.5 L10,5 L7.5,10 H2.5 L0,5 Z"; break;
+            case "THUNDERPICK": top = Color.FromRgb(138, 78, 236); bottom = Color.FromRgb(62, 26, 134); glyph = "M6,0 L1,6 H4.5 L3.5,10 L9,4 H5.5 Z"; break;
+            case "RIVALS": top = Color.FromRgb(232, 30, 108); bottom = Color.FromRgb(124, 0, 54); glyph = "M0,0 H4 L9,5 L4,10 H0 L5,5 Z"; break;
+            case "MAJOR": top = Color.FromRgb(255, 222, 120); bottom = Color.FromRgb(190, 136, 30); glyph = "M5,0 L6.2,3.6 L10,3.8 L7,6.1 L8.1,9.8 L5,7.6 L1.9,9.8 L3,6.1 L0,3.8 L3.8,3.6 Z"; dark = true; break;
+            default: top = Color.FromRgb(96, 104, 116); bottom = Color.FromRgb(48, 54, 64); glyph = "M1,1 H9 V9 H1 Z"; break;
+        }
+        Brush ink = dark ? (Brush)new SolidColorBrush(Color.FromRgb(40, 28, 6)) : Brushes.White;
+        var icon = new Path { Data = Geometry.Parse(glyph), Fill = ink, Stretch = Stretch.Uniform, Width = h * 0.42, Height = h * 0.42, Margin = new Thickness(0, 0, h * 0.18, 0) };
+        var txt = Ui.Text(brand, h * 0.5, ink);
+        var b = new Border {
+            Height = h, CornerRadius = new CornerRadius(h * 0.24), Padding = new Thickness(h * 0.3, 0, h * 0.32, 0),
+            Background = new LinearGradientBrush(top, bottom, 90), BorderBrush = new SolidColorBrush(Color.FromArgb(110, 255, 255, 255)), BorderThickness = new Thickness(1),
+            Child = HRow(icon, txt), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left
+        };
+        if (brand == "MAJOR") b.Effect = new DropShadowEffect { Color = Color.FromRgb(255, 200, 80), BlurRadius = h * 0.5, ShadowDepth = 0, Opacity = 0.75 };
+        return b;
+    }
+
+    // ---- pais: selo com o codigo ISO (sem bandeiras em imagem)
+    static readonly Dictionary<string, string> Countries = new Dictionary<string, string> {
+        { "BR", "Brasil" }, { "AR", "Argentina" }, { "CL", "Chile" }, { "UY", "Uruguai" }, { "MX", "México" }, { "US", "Estados Unidos" },
+        { "CA", "Canadá" }, { "PT", "Portugal" }, { "ES", "Espanha" }, { "FR", "França" }, { "DE", "Alemanha" }, { "GB", "Reino Unido" },
+        { "DK", "Dinamarca" }, { "SE", "Suécia" }, { "NO", "Noruega" }, { "FI", "Finlândia" }, { "EE", "Estônia" }, { "LV", "Letônia" },
+        { "LT", "Lituânia" }, { "PL", "Polônia" }, { "CZ", "Tchéquia" }, { "SK", "Eslováquia" }, { "HU", "Hungria" }, { "RO", "Romênia" },
+        { "BG", "Bulgária" }, { "RS", "Sérvia" }, { "BA", "Bósnia" }, { "HR", "Croácia" }, { "MK", "Macedônia do Norte" }, { "UA", "Ucrânia" },
+        { "RU", "Rússia" }, { "BY", "Belarus" }, { "KZ", "Cazaquistão" }, { "UZ", "Uzbequistão" }, { "TR", "Turquia" }, { "IL", "Israel" },
+        { "MN", "Mongólia" }, { "CN", "China" }, { "AU", "Austrália" }, { "NZ", "Nova Zelândia" }, { "NL", "Holanda" }, { "BE", "Bélgica" },
+        { "IT", "Itália" }, { "CH", "Suíça" }, { "AT", "Áustria" }, { "JO", "Jordânia" }, { "SA", "Arábia Saudita" }, { "AE", "Emirados Árabes" },
+        { "EU", "Europa" }, { "WORLD", "Internacional" },
+    };
+
+    public static string CountryName(string code)
+    {
+        string n;
+        return code != null && Countries.TryGetValue(code.ToUpper(), out n) ? n : (code ?? "—");
+    }
+
+    public static FrameworkElement Flag(string code, double h)
+    {
+        string c = string.IsNullOrEmpty(code) ? "—" : code.ToUpper();
+        if (c == "WORLD") c = "INT";
+        var t = Center(Ui.Text(c, h * 0.66, Brushes.White));
+        t.VerticalAlignment = VerticalAlignment.Center;
+        return new Border {
+            Height = h, MinWidth = h * 1.45, Padding = new Thickness(h * 0.2, 0, h * 0.2, 0), CornerRadius = new CornerRadius(3),
+            Background = new LinearGradientBrush(Color.FromRgb(74, 88, 104), Color.FromRgb(46, 56, 68), 90), BorderBrush = Gray(120), BorderThickness = new Thickness(1),
+            Child = t, VerticalAlignment = VerticalAlignment.Center, ToolTip = CountryName(code)
+        };
+    }
+
+    // ---- jogadores: avatar redondo com as iniciais (sem fotos)
+    static readonly Color[] AvatarColors = {
+        Color.FromRgb(70, 110, 170), Color.FromRgb(150, 80, 70), Color.FromRgb(70, 140, 110), Color.FromRgb(130, 90, 160),
+        Color.FromRgb(160, 120, 60), Color.FromRgb(60, 130, 150), Color.FromRgb(140, 70, 110),
+    };
+
+    public static FrameworkElement Avatar(string nick, double size)
+    {
+        string n = nick ?? "?";
+        int hash = 0;
+        foreach (char ch in n) hash = (hash * 31 + ch) & 0xffff;
+        var col = AvatarColors[hash % AvatarColors.Length];
+        var g = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        g.Children.Add(new Ellipse {
+            Fill = new LinearGradientBrush(Color.FromRgb((byte)Math.Min(255, col.R + 50), (byte)Math.Min(255, col.G + 50), (byte)Math.Min(255, col.B + 50)), Color.FromRgb((byte)(col.R / 2), (byte)(col.G / 2), (byte)(col.B / 2)), 90),
+            Stroke = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)), StrokeThickness = Math.Max(1, size / 32)
+        });
+        string ini = new string(n.Where(char.IsLetterOrDigit).Take(2).ToArray()).ToUpper();
+        var t = Center(Ui.Text(ini.Length == 0 ? "?" : ini, size * 0.4, Brushes.White));
+        t.VerticalAlignment = VerticalAlignment.Center;
+        g.Children.Add(t);
+        return g;
+    }
+
+    // Jogador pelo nick (procura primeiro no time dado)
+    public static Player FindPlayer(string nick, string teamId)
+    {
+        if (nick == null) return null;
+        var t = teamId == null ? null : Data.Find(teamId);
+        if (t != null && t.Players != null) {
+            var p = t.Players.FirstOrDefault(x => string.Equals(x.Nick, nick, StringComparison.OrdinalIgnoreCase));
+            if (p != null) return p;
+        }
+        return Data.Teams.Where(x => x.Players != null).SelectMany(x => x.Players).FirstOrDefault(x => string.Equals(x.Nick, nick, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static Brush RatingBrush(double r)
+    {
+        return r >= 1.1 ? Win : r > 0 && r < 0.9 ? Lose : Brushes.White;
     }
 
     // Um mapa: cartao fixo cujo texto gira (rapido -> devagar) ate parar no sorteado
@@ -162,155 +386,252 @@ static class CareerKit
 public class CareerPage : Grid
 {
     CareerState c;
+    string tab = "partida";
 
-    public CareerPage()
-    {
-        Width = 1280; Height = 720; ClipToBounds = true;
-        c = CareerEngine.Load();
-        if (c == null) Picker(); else Hub();
-    }
+    static readonly string[][] Tabs = {
+        new[] { "partida", "Partida" }, new[] { "chave", "Chave" }, new[] { "ranking", "Ranking" },
+        new[] { "stats", "Estatísticas" }, new[] { "time", "Meu time" }, new[] { "calendario", "Calendário" },
+    };
 
-    void Screen(params UIElement[] els)
+    public CareerPage() { Saves(); }
+
+    void Screen(string title, string sub, params UIElement[] els)
     {
         Children.Clear();
-        CareerKit.Background(this);
+        Ui.Decorate(this, title, sub);
         foreach (var e in els) Children.Add(e);
     }
 
     void Save() { CareerEngine.Save(c); }
 
-    // ---- 1. escolha do time --------------------------------------------------
-    void Picker()
+    // ---- 1. saves (uma linha por carreira, como um leaderboard) ----------------
+    void Saves()
     {
-        var wrap = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        foreach (var t in Data.Teams.OrderByDescending(x => x.Rating)) {
-            var p = new StackPanel();
-            var logo = CareerKit.Logo(t.Id, 56);
-            logo.HorizontalAlignment = HorizontalAlignment.Center; logo.Margin = new Thickness(0, 0, 0, 6);
-            p.Children.Add(logo);
-            var n = CareerKit.Center(Ui.Text(t.Name, 16, Brushes.White));
-            n.TextTrimming = TextTrimming.CharacterEllipsis;
-            p.Children.Add(n);
-            p.Children.Add(CareerKit.Center(Ui.Text("Força " + t.Rating, 13, CareerKit.Gray(150))));
-            var card = new Border { Width = 110, Height = 112, Margin = new Thickness(0, 0, 10, 10), Padding = new Thickness(6, 8, 6, 6), Background = CareerKit.CardBg, BorderBrush = CareerKit.Gray(120), BorderThickness = new Thickness(3, 0, 0, 0), Child = p, Cursor = Cursors.Hand };
-            card.MouseEnter += (s, e) => { card.BorderBrush = Brushes.White; card.Background = new SolidColorBrush(Color.FromArgb(235, 48, 48, 48)); };
-            card.MouseLeave += (s, e) => { card.BorderBrush = CareerKit.Gray(120); card.Background = CareerKit.CardBg; };
-            string id = t.Id;
-            card.MouseLeftButtonUp += (s, e) => { c = CareerEngine.NewCareer(id); Save(); Hub(); };
-            wrap.Children.Add(card);
+        var list = new StackPanel();
+        var slots = CareerEngine.ListSlots();
+        for (int i = 0; i < slots.Count; i++) {
+            CareerState sc = null;
+            try { sc = CareerEngine.Load(slots[i]); } catch (Exception) { } // save corrompido: ainda aparece para poder excluir
+            var row = SaveRow(slots[i], sc);
+            list.Children.Add(row);
+            Ui.AnimateIn(row, i);
         }
-        // shortcut: barra de rolagem escondida (roda do mouse rola); 40 times cabem sem rolar
-        var sv = new ScrollViewer { Content = wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Margin = new Thickness(40, 132, 40, 94) };
-        if (Data.Teams.Count == 0) sv.Content = CareerKit.Center(Ui.Text("Nenhum time encontrado. Confira a pasta de logos em kontra\\settings.json.", 24, Brushes.White));
-        Screen(CareerKit.Title("CARREIRA", "ESCOLHA SEU TIME"), sv, CareerKit.Buttons(CareerKit.Button("Menu", false, Nav.Home)));
+        if (slots.Count == 0) list.Children.Add(CareerKit.T("Nenhuma carreira salva ainda. Clique em NOVA CARREIRA para começar.", 24, CareerKit.Gray(200)));
+        var sv = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Margin = new Thickness(40, 150, 40, 96) };
+        Screen("CARREIRAS", "Cada save tem seu time, seu ranking e seu histórico", sv,
+            CareerKit.Buttons(Ui.Button("Nova carreira", 26, NewCareer), Ui.Button("Menu", 26, Nav.Home)));
     }
 
-    // ---- 2. hub ----------------------------------------------------------------
+    FrameworkElement SaveRow(string slot, CareerState sc)
+    {
+        bool ok = sc != null && sc.Events != null && sc.Events.Count > 0;
+        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        info.Children.Add(CareerKit.T(slot, 30, Brushes.White));
+        string rank = "—";
+        if (!ok) info.Children.Add(CareerKit.T("Save ilegível", 17, CareerKit.Lose));
+        else {
+            var ev = sc.Events[Math.Min(sc.EventIndex, sc.Events.Count - 1)];
+            info.Children.Add(CareerKit.T(CareerKit.Name(sc.MyTeam) + "  ·  Temporada " + sc.Season + "  ·  Evento " + (sc.EventIndex + 1) + " de " + sc.Events.Count + ": " + ev.Name, 17, CareerKit.Gray(170)));
+            double pts;
+            int pos = CareerKit.RankOf(sc, sc.MyTeam, out pts);
+            if (pos > 0) rank = "#" + pos;
+        }
+        var rk = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0, 26, 0), MinWidth = 80 };
+        rk.Children.Add(CareerKit.Center(CareerKit.T(rank, 34, rank == "—" ? CareerKit.Gray(150) : CareerKit.Gold)));
+        rk.Children.Add(CareerKit.Center(CareerKit.T("RANKING", 12, CareerKit.Gray(150))));
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        Action normal = null;
+        normal = () => {
+            btns.Children.Clear();
+            if (ok) CareerKit.AddButton(btns, Ui.Button("Continuar", 22, () => {
+                c = sc;
+                if (c.Slot == null) c.Slot = slot;
+                tab = "partida";
+                Hub();
+            }));
+            CareerKit.AddButton(btns, Ui.Button("Excluir", 22, () => {
+                btns.Children.Clear();
+                btns.Children.Add(CareerKit.M(CareerKit.T("Excluir de vez?", 20, CareerKit.Lose), 0, 0, 12, 0));
+                CareerKit.AddButton(btns, Ui.Button("Sim, excluir", 22, () => { CareerEngine.DeleteSlot(slot); Saves(); }));
+                CareerKit.AddButton(btns, Ui.Button("Não", 22, normal));
+            }));
+        };
+        normal();
+        var row = Ui.Glass(CareerKit.Cols(new double[] { 0, -1, 0, 0 }, CareerKit.M(CareerKit.Logo(ok ? sc.MyTeam : null, 60), 0, 0, 18, 0), info, rk, btns));
+        row.Margin = new Thickness(0, 0, 8, 10);
+        return row;
+    }
+
+    // ---- 2. nova carreira: nome do save + time ----------------------------------
+    void NewCareer()
+    {
+        var name = new TextBox {
+            Text = "Carreira " + (CareerEngine.ListSlots().Count + 1), FontFamily = Ui.Font, FontSize = 26, Width = 420, MaxLength = 40,
+            Foreground = Brushes.White, Background = CareerKit.Box, CaretBrush = Brushes.White, BorderBrush = CareerKit.LineBr,
+            BorderThickness = new Thickness(1), Padding = new Thickness(10, 4, 10, 4), VerticalContentAlignment = VerticalAlignment.Center
+        };
+        name.Loaded += (s, e) => { name.Focus(); name.SelectAll(); };
+        var top = CareerKit.HRow(CareerKit.M(CareerKit.T("NOME DO SAVE", 20, CareerKit.Gray(170)), 0, 0, 14, 0), name, CareerKit.M(CareerKit.T("e depois clique no seu time", 18, CareerKit.Gray(140)), 16, 0, 0, 0));
+        top.Margin = new Thickness(40, 150, 0, 0); top.VerticalAlignment = VerticalAlignment.Top; top.HorizontalAlignment = HorizontalAlignment.Left;
+
+        var wrap = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        int i = 0;
+        foreach (var t in Data.Teams.OrderByDescending(x => x.Rating)) {
+            var p = new StackPanel();
+            var logo = CareerKit.M(CareerKit.Logo(t.Id, 48), 0, 0, 0, 4);
+            logo.HorizontalAlignment = HorizontalAlignment.Center;
+            p.Children.Add(logo);
+            p.Children.Add(CareerKit.Center(CareerKit.T(t.Name, 15, Brushes.White)));
+            var meta = CareerKit.HRow(CareerKit.Flag(t.Country, 14), CareerKit.M(CareerKit.T("Força " + t.Rating, 13, CareerKit.Gray(150)), 5, 0, 0, 0));
+            meta.HorizontalAlignment = HorizontalAlignment.Center;
+            p.Children.Add(meta);
+            var card = new Border { Width = 104, Height = 102, Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(5, 7, 5, 5), Background = CareerKit.Row, CornerRadius = new CornerRadius(8), Child = p };
+            string id = t.Id;
+            CareerKit.Click(card, () => { c = CareerEngine.NewCareer(id, name.Text); Save(); tab = "partida"; Hub(); });
+            wrap.Children.Add(card);
+            Ui.AnimateIn(card, i++);
+        }
+        var sv = new ScrollViewer { Content = wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Margin = new Thickness(40, 206, 40, 90) };
+        if (Data.Teams.Count == 0) sv.Content = CareerKit.Center(CareerKit.T("Nenhum time encontrado. Confira a pasta de logos em kontra\\settings.json.", 24, Brushes.White));
+        Screen("NOVA CARREIRA", "Dê um nome ao save e escolha seu time", top, sv, CareerKit.Buttons(Ui.Button("Voltar", 26, Saves)));
+    }
+
+    // ---- 3. hub: cabecalho do evento + abas -----------------------------------
     void Hub()
     {
         var ev = CareerEngine.CurrentEvent(c);
         var s = CareerEngine.NextMySeries(c);
         if (s == null && !CareerEngine.EventFinished(c)) CareerEngine.FinishEvent(c); // eliminado: simula o resto
+        // nivel dos bots: sorteado uma vez por serie (vale para todos os mapas dela)
+        if (s != null && s.BotLevel == 0) s.BotLevel = CareerEngine.DrawBotLevel(ev, s.Stage);
         Save();
         string me = c.MyTeam;
-        var my = Data.Find(me);
 
-        // esquerda: evento + meu time
-        var left = new StackPanel();
-        var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
-        nameRow.Children.Add(Ui.Text(ev.Name.ToUpper(), 42, ev.IsMajor ? CareerKit.Gold : Brushes.White));
-        if (ev.IsMajor) nameRow.Children.Add(new Border { Background = CareerKit.Gold, Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Ui.Text("MAJOR", 18, Brushes.Black) });
-        left.Children.Add(nameRow);
-        left.Children.Add(Ui.Text(ev.Teams.Count + " times  ·  fase suíça MD1  ·  playoffs MD3", 18, CareerKit.Gray(160)));
-        var teamRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 26, 0, 0) };
-        var logo = CareerKit.Logo(me, 130); logo.Margin = new Thickness(0, 0, 22, 0);
-        teamRow.Children.Add(logo);
-        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        info.Children.Add(Ui.Text(CareerKit.Name(me), 40, Brushes.White));
-        if (my != null) info.Children.Add(Ui.Text("Força " + my.Rating, 18, CareerKit.Gray(160)));
-        var st = Ui.Text(Status(ev, me), 22, CareerKit.Gray(225));
-        st.Margin = new Thickness(0, 10, 0, 0);
-        info.Children.Add(st);
-        teamRow.Children.Add(info);
-        left.Children.Add(teamRow);
+        // cabecalho: selo da marca + nome do evento | meu time + botoes
+        var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        title.Children.Add(CareerKit.T(ev.Name.ToUpper(), 38, ev.IsMajor ? CareerKit.Gold : Brushes.White));
+        string tier = CareerKit.TierText(ev);
+        title.Children.Add(CareerKit.T((tier.Length > 0 ? tier + "   ·   " : "") + ev.Teams.Count + " times   ·   Temporada " + c.Season + "   ·   Evento " + (c.EventIndex + 1) + " de " + c.Events.Count, 16, CareerKit.Gray(165)));
+        var left = CareerKit.Cols(new double[] { 0, -1 }, CareerKit.M(CareerKit.Brand(CareerKit.BrandOf(ev), 50), 0, 0, 16, 0), title);
+        var mine = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 18, 0) };
+        mine.Children.Add(CareerKit.T(CareerKit.Name(me), 22, Brushes.White));
+        mine.Children.Add(CareerKit.T(Status(ev, me), 15, CareerKit.Gray(165)));
+        var right = CareerKit.HRow(CareerKit.Logo(me, 44), mine, CareerKit.M(Ui.Button("Carreiras", 18, Saves), 0, 0, 8, 0), Ui.Button("Menu", 18, Nav.Home));
+        var head = CareerKit.Cols(new double[] { -1, 0 }, left, right);
+        head.Margin = new Thickness(30, 18, 30, 0); head.Height = 80; head.VerticalAlignment = VerticalAlignment.Top;
+        Ui.AnimateIn(head, 0);
 
-        // direita: proxima partida ou resultado do evento
-        var right = new StackPanel();
-        Border main;
-        if (s != null) {
-            right.Children.Add(Ui.Text("PRÓXIMA PARTIDA", 20, CareerKit.Gray(160)));
-            right.Children.Add(Ui.Text(CareerKit.Stage(s.Stage) + "  ·  " + CareerKit.Bo(s), 30, Brushes.White));
-            right.Children.Add(Versus(s.A, s.B, 100));
-            var t = Data.Find(s.B);
-            if (t != null) right.Children.Add(CareerKit.Center(Ui.Text("Força do adversário: " + t.Rating, 18, CareerKit.Gray(160))));
-            main = CareerKit.Button("Jogar próxima partida", true, () => Veto(s));
-        } else {
-            right.Children.Add(Ui.Text("RESULTADO", 20, CareerKit.Gray(160)));
-            bool champ = ev.Champion == me;
-            right.Children.Add(Ui.Text(champ ? "CAMPEÕES!" : "ELIMINADO", 54, champ ? CareerKit.Gold : CareerKit.Lose));
-            if (!champ && ev.Champion != null) {
-                right.Children.Add(Ui.Text("Campeão do evento", 20, CareerKit.Gray(160)));
-                var cr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-                var cl = CareerKit.Logo(ev.Champion, 64); cl.Margin = new Thickness(0, 0, 14, 0);
-                cr.Children.Add(cl);
-                var cn = Ui.Text(CareerKit.Name(ev.Champion), 34, Brushes.White); cn.VerticalAlignment = VerticalAlignment.Center;
-                cr.Children.Add(cn);
-                right.Children.Add(cr);
-            }
-            main = CareerKit.Button("Próximo evento", true, () => {
-                bool more = CareerEngine.NextEvent(c);
-                Save();
-                if (more) Hub(); else Summary();
-            });
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(30, 106, 0, 0), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (var t in Tabs) {
+            string key = t[0];
+            tabs.Children.Add(CareerKit.Tab(t[1], key == tab, () => { tab = key; Hub(); }));
         }
+        var line = new Rectangle { Height = 1, Fill = CareerKit.LineBr, Margin = new Thickness(30, 143, 30, 0), VerticalAlignment = VerticalAlignment.Top };
 
-        var cards = new Grid { Margin = new Thickness(40, 150, 40, 110) };
-        cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
-        cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
-        cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var lc = CareerKit.Card(left, ev.IsMajor ? CareerKit.Gold : null);
-        var rc = CareerKit.Card(right, null);
-        Grid.SetColumn(rc, 2);
-        cards.Children.Add(lc); cards.Children.Add(rc);
-
-        Screen(CareerKit.Title("CARREIRA", "TEMPORADA " + c.Season + "  ·  EVENTO " + (c.EventIndex + 1) + " DE " + c.Events.Count),
-            cards,
-            CareerKit.Buttons(main, CareerKit.Button("Ver chave", false, () => Screen(new BracketView(ev, me, Hub))), CareerKit.Button("Menu", false, Nav.Home)));
+        FrameworkElement body;
+        switch (tab) {
+            case "chave": body = new BracketView(ev, me); break;
+            case "ranking": body = HltvPages.Ranking(c, Profile); break;
+            case "stats": body = HltvPages.Stats(c, ev); break;
+            case "time": body = TeamProfilePage.Body(me, c); break;
+            case "calendario": body = HltvPages.Calendar(c); break;
+            default: body = MatchTab(ev, s); break;
+        }
+        body.Margin = new Thickness(30, 156, 30, 16);
+        Screen(null, null, line, head, tabs, body);
     }
+
+    void Profile(string id) { Nav.Go(new TeamProfilePage(id, c)); }
 
     static string Status(EventState ev, string me)
     {
-        var lines = new List<string>();
-        int[] r;
-        if (ev.Record.TryGetValue(me, out r))
-            lines.Add("Fase suíça: " + r[0] + "-" + r[1] + (r[0] >= 3 ? " (classificado)" : r[1] >= 3 ? " (eliminado)" : ""));
         var last = ev.Playoffs.LastOrDefault(p => p.A == me || p.B == me);
-        if (last != null)
-            lines.Add(CareerKit.Stage(last.Stage) + (last.Winner == null ? "" : last.Winner == me ? ": vitória" : ": derrota"));
-        return string.Join("\n", lines);
+        if (last != null) return CareerKit.Stage(last.Stage) + (last.Winner == null ? "" : last.Winner == me ? ": vitória" : ": derrota");
+        int[] r;
+        if (!ev.Record.TryGetValue(me, out r)) return "";
+        return "Fase suíça: " + r[0] + "-" + r[1] + (r[0] >= 3 ? " (classificado)" : r[1] >= 3 ? " (eliminado)" : "");
     }
 
-    // Logo A  VS  logo B, com os nomes embaixo
-    static UIElement Versus(string a, string b, double size)
+    // Aba "Partida": proxima serie (ou resultado do evento) + minha campanha
+    FrameworkElement MatchTab(EventState ev, SeriesState s)
     {
-        var g = new Grid { Margin = new Thickness(0, 18, 0, 12) };
+        string me = c.MyTeam;
+        var left = new StackPanel();
+        if (s != null) {
+            left.Children.Add(CareerKit.Section("Próxima partida"));
+            left.Children.Add(CareerKit.T(CareerKit.Stage(s.Stage) + "  ·  " + CareerKit.Bo(s), 28, Brushes.White));
+            left.Children.Add(Versus(s.A, s.B, 104));
+            var opp = Data.Find(s.B);
+            var bots = new Border {
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(0, 0, 16, 0),
+                Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)), BorderBrush = CareerKit.BotBrush(s.BotLevel), BorderThickness = new Thickness(1),
+                Child = CareerKit.T("Bots: " + CareerKit.BotText(s.BotLevel), 22, CareerKit.BotBrush(s.BotLevel))
+            };
+            left.Children.Add(CareerKit.HRow(bots, CareerKit.T(opp == null ? "" : "Força do adversário: " + opp.Rating, 19, CareerKit.Gray(170))));
+            var play = CareerKit.M(Ui.Button("Jogar próxima partida", 28, () => Veto(s)), 0, 20, 0, 0);
+            play.HorizontalAlignment = HorizontalAlignment.Left; play.MinWidth = 340;
+            left.Children.Add(play);
+        } else {
+            left.Children.Add(CareerKit.Section("Resultado do evento"));
+            int place;
+            ev.Placement.TryGetValue(me, out place);
+            bool champ = ev.Champion == me;
+            string text = champ ? "CAMPEÕES!" : place > 0 ? CareerKit.Placement(place).ToUpper() : "ELIMINADO";
+            var res = CareerKit.HRow(CareerKit.T(text, 54, champ ? CareerKit.Gold : place > 0 && place <= 4 ? Brushes.White : CareerKit.Lose));
+            if (place >= 1 && place <= 3) res.Children.Insert(0, CareerKit.M(CareerKit.Trophy(56, place), 0, 0, 14, 0));
+            left.Children.Add(res);
+            if (!champ && ev.Champion != null) {
+                left.Children.Add(CareerKit.M(CareerKit.T("Campeão do evento", 18, CareerKit.Gray(160)), 0, 10, 0, 4));
+                left.Children.Add(CareerKit.HRow(CareerKit.M(CareerKit.Logo(ev.Champion, 56), 0, 0, 14, 0), CareerKit.T(CareerKit.Name(ev.Champion), 32, Brushes.White)));
+            }
+            if (ev.Mvp != null) left.Children.Add(CareerKit.M(CareerKit.HRow(CareerKit.Trophy(22, 1), CareerKit.M(CareerKit.T("MVP do evento: " + ev.Mvp, 22, CareerKit.Gold), 8, 0, 0, 0)), 0, 14, 0, 0));
+            var next = CareerKit.M(Ui.Button("Próximo evento", 28, () => {
+                bool more = CareerEngine.NextEvent(c);
+                Save();
+                tab = "partida";
+                if (more) Hub(); else Summary();
+            }), 0, 22, 0, 0);
+            next.HorizontalAlignment = HorizontalAlignment.Left; next.MinWidth = 300;
+            left.Children.Add(next);
+        }
+
+        var right = new StackPanel();
+        right.Children.Add(CareerKit.Section("Minha campanha"));
+        right.Children.Add(CareerKit.M(CareerKit.T(Status(ev, me), 20, Brushes.White), 0, 0, 0, 8));
+        int i = 0;
+        foreach (var x in ev.Swiss.Concat(ev.Playoffs).Where(x => x.A == me || x.B == me))
+            right.Children.Add(CareerKit.ResultRow(x, me, CareerKit.ShortStage(x.Stage) + (x.Winner == null ? " · próxima" : ""), i++));
+        if (i == 0) right.Children.Add(CareerKit.T("Nenhuma partida ainda.", 18, CareerKit.Gray(150)));
+
+        var lp = Ui.Glass(left);
+        var rp = Ui.Glass(new ScrollViewer { Content = right, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+        Ui.AnimateIn(lp, 1); Ui.AnimateIn(rp, 2);
+        var g = CareerKit.Cols(new double[] { -1.15, 20, -1 }, lp, null, rp);
+        lp.VerticalAlignment = VerticalAlignment.Top; rp.VerticalAlignment = VerticalAlignment.Top;
+        return g;
+    }
+
+    // Logo A  VS  logo B, com os nomes embaixo (clique abre o perfil do time)
+    UIElement Versus(string a, string b, double size)
+    {
+        var g = new Grid { Margin = new Thickness(0, 14, 0, 14) };
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition());
-        int col = 0;
-        foreach (var id in new[] { a, null, b }) {
+        for (int col = 0; col < 3; col++) {
             FrameworkElement e;
-            if (id == null && col == 1) {
-                var vs = Ui.Text("VS", 40, CareerKit.Gray(170)); vs.Margin = new Thickness(18, size * 0.3, 18, 0);
-                e = vs;
+            if (col == 1) {
+                e = CareerKit.M(Ui.Text("VS", 40, CareerKit.Gray(170)), 18, size * 0.3, 18, 0);
             } else {
+                string id = col == 0 ? a : b;
                 var p = new StackPanel();
                 var l = CareerKit.Logo(id, size); l.HorizontalAlignment = HorizontalAlignment.Center;
                 p.Children.Add(l);
-                p.Children.Add(CareerKit.Center(Ui.Text(CareerKit.Name(id), 24, Brushes.White)));
-                e = p;
+                p.Children.Add(CareerKit.Center(CareerKit.T(CareerKit.Name(id), 24, Brushes.White)));
+                p.Background = Brushes.Transparent;
+                e = CareerKit.Click(p, () => Profile(id));
             }
-            Grid.SetColumn(e, col++);
+            Grid.SetColumn(e, col);
             g.Children.Add(e);
         }
         return g;
@@ -320,18 +641,19 @@ public class CareerPage : Grid
     void Summary()
     {
         var p = new StackPanel();
-        foreach (var line in CareerEngine.SeasonSummary(c)) {
-            var t = Ui.Text(line, 18, Brushes.White);
-            t.Margin = new Thickness(0, 0, 0, 2);
-            p.Children.Add(t);
-        }
-        var card = CareerKit.Card(new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, CareerKit.Gold);
-        card.Margin = new Thickness(40, 150, 40, 110);
-        Screen(CareerKit.Title("FIM DA TEMPORADA", "TEMPORADA " + c.Season), card,
-            CareerKit.Buttons(CareerKit.Button("Nova temporada", true, () => { CareerEngine.NewSeason(c); Save(); Hub(); }), CareerKit.Button("Menu", false, Nav.Home)));
+        double pts;
+        int pos = CareerKit.RankOf(c, c.MyTeam, out pts);
+        p.Children.Add(CareerKit.M(CareerKit.T(pos > 0 ? "Ranking mundial final: #" + pos + "  (" + pts.ToString("0") + " pontos)" : "Ranking mundial final: sem pontos", 26, CareerKit.Gold), 0, 0, 0, 10));
+        foreach (var line in CareerEngine.SeasonSummary(c)) p.Children.Add(CareerKit.M(CareerKit.T(line, 19, Brushes.White), 0, 0, 0, 3));
+        var card = Ui.Glass(new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+        card.Margin = new Thickness(40, 150, 40, 100);
+        Ui.AnimateIn(card, 1);
+        Screen("FIM DA TEMPORADA", "Temporada " + c.Season, card,
+            CareerKit.Buttons(Ui.Button("Nova temporada", 24, () => { CareerEngine.NewSeason(c); Save(); tab = "partida"; Hub(); }),
+                Ui.Button("Ver ranking", 24, () => { tab = "ranking"; Hub(); }), Ui.Button("Menu", 24, Nav.Home)));
     }
 
-    // ---- 3. veto / sorteio de mapas ------------------------------------------------
+    // ---- 4. veto / sorteio de mapas ------------------------------------------------
     void Veto(SeriesState s)
     {
         if (s.Maps.Count > 0) { Play(s); return; } // veto ja feito (carreira retomada no meio da serie)
@@ -350,8 +672,9 @@ public class CareerPage : Grid
             p.Children.Add(names[i]);
             who[i] = Ui.Text(" ", 20, CareerKit.Gray(200));
             p.Children.Add(who[i]);
-            var card = CareerKit.Card(p, null);
+            var card = Ui.Glass(p);
             card.Width = 330; card.Margin = new Thickness(i == 0 ? 0 : 18, 0, 0, 0);
+            Ui.AnimateIn(card, i);
             slots.Children.Add(card);
         }
         var hint = CareerKit.Center(Ui.Text(" ", 30, Brushes.White));
@@ -363,7 +686,7 @@ public class CareerPage : Grid
         body.Children.Add(slots);
         body.Children.Add(hint);
         body.Children.Add(poolPanel);
-        Screen(CareerKit.Title("MAPAS", CareerKit.Name(me).ToUpper() + " VS " + CareerKit.Name(opp).ToUpper() + "  ·  " + CareerKit.Stage(s.Stage).ToUpper() + "  ·  " + CareerKit.Bo(s)), body, go);
+        Screen("MAPAS", CareerKit.Name(me) + " vs " + CareerKit.Name(opp) + "  ·  " + CareerKit.Stage(s.Stage) + "  ·  " + CareerKit.Bo(s), body, go);
 
         Action<int, string, Action> draw = (i, by, next) => {
             var cand = pool.Where(m => !picked.Any(g => g.Map == m)).ToList();
@@ -378,7 +701,7 @@ public class CareerPage : Grid
             s.Maps.AddRange(picked);
             Save();
             hint.Text = "Mapas definidos!";
-            go.Children.Add(CareerKit.Button("Ir para a partida", true, () => Play(s)));
+            CareerKit.AddButton(go, Ui.Button("Ir para a partida", 26, () => Play(s)));
         };
 
         if (n == 1) {
@@ -390,12 +713,9 @@ public class CareerPage : Grid
         draw(0, opp, () => {
             hint.Text = "Sua vez: escolha o mapa 2";
             foreach (var m in pool.Where(f => !picked.Any(g => g.Map == f))) {
-                var t = Ui.Text(Data.MapName(m), 24, Brushes.White);
-                var b = new Border { Padding = new Thickness(18, 8, 18, 8), Margin = new Thickness(0, 0, 10, 10), Background = CareerKit.CardBg, BorderBrush = CareerKit.Gray(120), BorderThickness = new Thickness(3, 0, 0, 0), Child = t, Cursor = Cursors.Hand };
-                b.MouseEnter += (x, e) => b.BorderBrush = Brushes.White;
-                b.MouseLeave += (x, e) => b.BorderBrush = CareerKit.Gray(120);
                 string map = m;
-                b.MouseLeftButtonUp += (x, e) => {
+                var b = Ui.Button(Data.MapName(m), 24, () => {
+                    if (picked.Count != 1) return; // clique duplo
                     poolPanel.Children.Clear();
                     var g = new MapGame { Map = map, PickedBy = me };
                     picked.Add(g);
@@ -403,13 +723,14 @@ public class CareerPage : Grid
                     who[1].Text = CareerKit.Picked(s, g, me);
                     hint.Text = "Sorteando o mapa decisivo...";
                     draw(2, "decider", finish);
-                };
+                });
+                b.Margin = new Thickness(0, 0, 10, 10); b.MinWidth = 130;
                 poolPanel.Children.Add(b);
             }
         });
     }
 
-    // ---- 4. partida ---------------------------------------------------------------
+    // ---- 5. partida ---------------------------------------------------------------
     void Play(SeriesState s)
     {
         int need = s.Bo == 3 ? 2 : 1;
@@ -426,17 +747,16 @@ public class CareerPage : Grid
         // partida jogada mas nao registrada (launcher fechado ou aberto duas vezes): registra agora
         var pending = MatchRunner.TakePendingResult(s.A, s.B, next.Map);
         if (pending != null) { Record(s, next, pending); return; }
+        if (s.BotLevel == 0) { s.BotLevel = CareerEngine.DrawBotLevel(CareerEngine.CurrentEvent(c), s.Stage); Save(); }
         int idx = s.Maps.IndexOf(next) + 1;
         var p = SeriesBody(s);
         var line = Ui.Text("Mapa " + idx + ": " + Data.MapName(next.Map) + " — " + CareerKit.Name(s.A) + " vs " + CareerKit.Name(s.B), 30, Brushes.White);
         line.Margin = new Thickness(0, 22, 0, 2);
         p.Children.Add(line);
         p.Children.Add(Ui.Text("Seu time joga de Terrorista.", 18, CareerKit.Gray(170)));
-        // nivel dos bots: sorteado uma vez por serie (vale para todos os mapas dela)
-        if (s.BotLevel == 0) { s.BotLevel = CareerEngine.DrawBotLevel(s.Stage); Save(); }
-        p.Children.Add(Ui.Text("Bots: " + new[] { "", "Fácil", "Médio", "Difícil" }[s.BotLevel], 22, s.BotLevel == 3 ? new SolidColorBrush(Color.FromRgb(230, 90, 80)) : CareerKit.Gray(220)));
-        Screen(CareerKit.Title("PARTIDA", CareerKit.Stage(s.Stage).ToUpper() + "  ·  " + CareerKit.Bo(s)), Framed(p),
-            CareerKit.Buttons(CareerKit.Button("Jogar", true, () => Launch(s, next)), CareerKit.Button("Menu", false, Nav.Home)));
+        p.Children.Add(Ui.Text("Bots: " + CareerKit.BotText(s.BotLevel), 22, CareerKit.BotBrush(s.BotLevel)));
+        Screen("PARTIDA", CareerKit.Stage(s.Stage) + "  ·  " + CareerKit.Bo(s), Framed(p),
+            CareerKit.Buttons(Ui.Button("Jogar", 26, () => Launch(s, next)), Ui.Button("Voltar", 26, Hub)));
     }
 
     void Launch(SeriesState s, MapGame g)
@@ -445,7 +765,7 @@ public class CareerPage : Grid
         p.Children.Add(Ui.Text("JOGO EM ANDAMENTO", 44, Brushes.White));
         p.Children.Add(Ui.Text(Data.MapName(g.Map) + " — " + CareerKit.Name(s.A) + " vs " + CareerKit.Name(s.B), 26, CareerKit.Gray(220)));
         p.Children.Add(Ui.Text("Quando a partida acabar, feche o jogo para voltar aqui.", 20, CareerKit.Gray(170)));
-        Screen(CareerKit.Title("PARTIDA", CareerKit.Stage(s.Stage).ToUpper() + "  ·  " + CareerKit.Bo(s)), Framed(p));
+        Screen("PARTIDA", CareerKit.Stage(s.Stage) + "  ·  " + CareerKit.Bo(s), Framed(p));
         MatchRunner.BotLevel = s.BotLevel;
         MatchRunner.Play(Data.Find(s.A), Data.Find(s.B), g.Map, r => {
             if (r == null || r.Aborted) { Aborted(s, g); return; }
@@ -457,6 +777,7 @@ public class CareerPage : Grid
     {
         g.ScoreA = r.ScoreT; g.ScoreB = r.ScoreCT; // meu time e sempre o lado T
         g.Winner = r.Winner == "T" ? s.A : s.B;
+        g.Stats = r.Players != null ? new List<PlayerStat>(r.Players) : new List<PlayerStat>();
         Save();
         Play(s);
     }
@@ -466,8 +787,8 @@ public class CareerPage : Grid
         var p = new StackPanel();
         p.Children.Add(Ui.Text("A PARTIDA NÃO FOI CONCLUÍDA", 44, CareerKit.Lose));
         p.Children.Add(Ui.Text("O jogo foi fechado antes do fim. Nenhum resultado foi registrado.", 22, CareerKit.Gray(220)));
-        Screen(CareerKit.Title("PARTIDA", CareerKit.Stage(s.Stage).ToUpper() + "  ·  " + CareerKit.Bo(s)), Framed(p),
-            CareerKit.Buttons(CareerKit.Button("Jogar de novo", true, () => Launch(s, g)), CareerKit.Button("Menu", false, Nav.Home)));
+        Screen("PARTIDA", CareerKit.Stage(s.Stage) + "  ·  " + CareerKit.Bo(s), Framed(p),
+            CareerKit.Buttons(Ui.Button("Jogar de novo", 26, () => Launch(s, g)), Ui.Button("Voltar", 26, Hub)));
     }
 
     void SeriesResult(SeriesState s)
@@ -476,8 +797,8 @@ public class CareerPage : Grid
         bool won = w[0] > w[1];
         var p = SeriesBody(s);
         p.Children.Insert(0, Ui.Text(won ? "VITÓRIA" : "DERROTA", 54, won ? CareerKit.Win : CareerKit.Lose));
-        Screen(CareerKit.Title("RESULTADO", CareerKit.Stage(s.Stage).ToUpper() + "  ·  " + CareerKit.Bo(s)), Framed(p),
-            CareerKit.Buttons(CareerKit.Button("Continuar", true, Hub)));
+        Screen("RESULTADO", CareerKit.Stage(s.Stage) + "  ·  " + CareerKit.Bo(s), Framed(p),
+            CareerKit.Buttons(Ui.Button("Continuar", 26, Hub)));
     }
 
     // Placar da serie (logos + mapas vencidos) e a lista de mapas
@@ -505,213 +826,11 @@ public class CareerPage : Grid
 
     static Border Framed(UIElement child)
     {
-        var card = CareerKit.Card(child, null);
+        var card = Ui.Glass(child);
         card.Margin = new Thickness(40, 160, 40, 0);
         card.VerticalAlignment = VerticalAlignment.Top; card.HorizontalAlignment = HorizontalAlignment.Left;
         card.MinWidth = 760;
+        Ui.AnimateIn(card, 1);
         return card;
-    }
-}
-
-// ---- 5. chave do evento: fase suica (estilo Major) e playoffs -----------------
-public class BracketView : Grid
-{
-    readonly EventState ev;
-    readonly string me;
-    readonly TextBlock tabSwiss, tabPo;
-    readonly Border body = new Border { Margin = new Thickness(30, 128, 30, 18) };
-
-    public BracketView(EventState ev, string me, Action back)
-    {
-        this.ev = ev; this.me = me;
-        Width = 1280; Height = 720;
-        Children.Add(CareerKit.Title("CHAVE", ev.Name.ToUpper() + (ev.IsMajor ? "  ·  MAJOR  ·  " : "  ·  ") + ev.Teams.Count + " TIMES"));
-        var top = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 46, 40, 0) };
-        tabSwiss = Ui.Text("", 18, Brushes.White); tabPo = Ui.Text("", 18, Brushes.White);
-        foreach (var t in new[] { tabSwiss, tabPo }) { t.Margin = new Thickness(0, 0, 22, 0); t.Cursor = Cursors.Hand; t.VerticalAlignment = VerticalAlignment.Bottom; top.Children.Add(t); }
-        tabSwiss.MouseLeftButtonUp += (s, e) => SetTab(false);
-        tabPo.MouseLeftButtonUp += (s, e) => SetTab(true);
-        if (back != null) top.Children.Add(CareerKit.Button("Voltar", false, back));
-        Children.Add(top);
-        Children.Add(body);
-        SetTab(ev.Playoffs.Count > 0);
-    }
-
-    void SetTab(bool po)
-    {
-        tabSwiss.Text = "Fase suíça"; tabPo.Text = "Playoffs";
-        tabSwiss.FontSize = po ? 20 : 30; tabPo.FontSize = po ? 30 : 20;
-        tabSwiss.Foreground = po ? CareerKit.Gray(150) : Brushes.White;
-        tabPo.Foreground = po ? Brushes.White : CareerKit.Gray(150);
-        body.Child = new Viewbox { StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Top, Child = po ? Playoffs() : Swiss() };
-    }
-
-    // Colunas por campanha, como no grafico do Major
-    static readonly string[][] Columns = {
-        new[] { "0:0" },
-        new[] { "1:0", "0:1" },
-        new[] { "2:0", "1:1", "0:2" },
-        new[] { "3:0", "2:1", "1:2", "0:3" },
-        new[] { "3:1", "2:2", "1:3" },
-        new[] { "3:2", "2:3" },
-    };
-
-    UIElement Swiss()
-    {
-        double logo = ev.Teams.Count > 16 ? 20 : 30;
-        // refaz o suico na ordem: o grupo de cada serie e a campanha ANTES dela
-        var rec = new Dictionary<string, int[]>();
-        foreach (var t in ev.Teams) rec[t] = new int[2];
-        var groups = new Dictionary<string, List<SeriesState>>();
-        foreach (var s in ev.Swiss) {
-            int[] ra = Rec(rec, s.A);
-            string key = ra[0] + ":" + ra[1];
-            if (!groups.ContainsKey(key)) groups[key] = new List<SeriesState>();
-            groups[key].Add(s);
-            if (s.Winner == null) continue;
-            Rec(rec, s.Winner)[0]++;
-            Rec(rec, s.Winner == s.A ? s.B : s.A)[1]++;
-        }
-
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var col in Columns) {
-            var sp = new StackPanel { Width = 194, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-            foreach (var key in col) {
-                int w = key[0] - '0', l = key[2] - '0';
-                var p = new StackPanel();
-                Brush bg = CareerKit.CardBg;
-                if (w == 3 || l == 3) {
-                    bg = new SolidColorBrush(w == 3 ? Color.FromArgb(220, 34, 110, 52) : Color.FromArgb(220, 130, 34, 34));
-                    var wrap = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
-                    foreach (var t in rec.Where(kv => kv.Value[0] == w && kv.Value[1] == l).Select(kv => kv.Key)) {
-                        var lg = CareerKit.Logo(t, logo); lg.Margin = new Thickness(3);
-                        wrap.Children.Add(lg);
-                    }
-                    if (wrap.Children.Count == 0) wrap.Children.Add(Ui.Text("—", 18, CareerKit.Gray(200)));
-                    p.Children.Add(wrap);
-                } else {
-                    List<SeriesState> list;
-                    if (groups.TryGetValue(key, out list)) foreach (var s in list) p.Children.Add(Row(s, logo));
-                    else p.Children.Add(CareerKit.Center(Ui.Text("a definir", 16, CareerKit.Gray(120))));
-                }
-                p.Children.Insert(0, CareerKit.Center(Ui.Text(key, 20, Brushes.White)));
-                sp.Children.Add(new Border { Background = bg, Padding = new Thickness(6, 2, 6, 6), Margin = new Thickness(0, 0, 0, 10), Child = p });
-            }
-            row.Children.Add(sp);
-        }
-        return row;
-    }
-
-    static int[] Rec(Dictionary<string, int[]> rec, string id)
-    {
-        int[] r;
-        if (!rec.TryGetValue(id, out r)) rec[id] = r = new int[2];
-        return r;
-    }
-
-    // logo A  vs  logo B (vencedor sublinhado em verde, perdedor apagado)
-    UIElement Row(SeriesState s, double logo)
-    {
-        var sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        var vs = Ui.Text("vs", logo * 0.55, CareerKit.Gray(150));
-        vs.Margin = new Thickness(12, 0, 12, 0); vs.VerticalAlignment = VerticalAlignment.Center;
-        sp.Children.Add(Side(s, s.A, logo));
-        sp.Children.Add(vs);
-        sp.Children.Add(Side(s, s.B, logo));
-        var b = new Border { Child = sp, Padding = new Thickness(0, 2, 0, 1), Margin = new Thickness(0, 1, 0, 0) };
-        if (s.A == me || s.B == me) b.Background = new SolidColorBrush(Color.FromArgb(60, 255, 255, 255));
-        string tip = CareerKit.Name(s.A) + " vs " + CareerKit.Name(s.B);
-        foreach (var g in s.Maps) if (g.Winner != null) tip += "\n" + Data.MapName(g.Map) + "  " + g.ScoreA + " - " + g.ScoreB;
-        b.ToolTip = tip;
-        return b;
-    }
-
-    static FrameworkElement Side(SeriesState s, string id, double logo)
-    {
-        var l = CareerKit.Logo(id, logo);
-        l.ToolTip = null;
-        var b = new Border { Child = l, BorderThickness = new Thickness(0, 0, 0, 2), BorderBrush = Brushes.Transparent, Padding = new Thickness(0, 0, 0, 1) };
-        if (s.Winner != null) {
-            if (s.Winner == id) b.BorderBrush = CareerKit.Win; else b.Opacity = 0.25;
-        }
-        return b;
-    }
-
-    UIElement Playoffs()
-    {
-        var stages = ev.IsMajor ? new[] { "r16", "qf", "sf", "final" } : new[] { "qf", "sf", "final" };
-        int first = ev.IsMajor ? 8 : 4;
-        double W = 1216, H = 570, colW = W / (stages.Length + 1), boxW = colW - 46, boxH = 60;
-        var cv = new Canvas { Width = W, Height = H };
-        var line = CareerKit.Gray(150);
-        double cy = H / 2;
-        for (int r = 0; r < stages.Length; r++) {
-            // a lista do motor ja esta na ordem da chave: series 2i e 2i+1 se cruzam na rodada seguinte
-            var list = ev.Playoffs.Where(p => p.Stage == stages[r]).ToList();
-            int n = first >> r;
-            double x = r * colW;
-            var head = Ui.Text(CareerKit.Stage(stages[r]).ToUpper(), 18, CareerKit.Gray(170));
-            Canvas.SetLeft(head, x); Canvas.SetTop(head, -4);
-            cv.Children.Add(head);
-            for (int i = 0; i < n; i++) {
-                double y = 22 + (i + 0.5) * (H - 22) / n;
-                var box = Match(i < list.Count ? list[i] : null, boxW, boxH);
-                Canvas.SetLeft(box, x); Canvas.SetTop(box, y - boxH / 2);
-                cv.Children.Add(box);
-                if (r > 0) {
-                    double px = x - colW + boxW, mx = px + (x - px) / 2;
-                    double y1 = 22 + (2 * i + 0.5) * (H - 22) / (2 * n), y2 = 22 + (2 * i + 1.5) * (H - 22) / (2 * n);
-                    cv.Children.Add(new Polyline { Stroke = line, StrokeThickness = 2, Points = new PointCollection { new Point(px, y1), new Point(mx, y1), new Point(mx, y2), new Point(px, y2) } });
-                    cv.Children.Add(new Line { Stroke = line, StrokeThickness = 2, X1 = mx, Y1 = y, X2 = x, Y2 = y });
-                }
-                cy = y;
-            }
-        }
-
-        // campeao no fim
-        double cx = stages.Length * colW;
-        cv.Children.Add(new Line { Stroke = line, StrokeThickness = 2, X1 = cx - colW + boxW, Y1 = cy, X2 = cx, Y2 = cy });
-        string champ = ev.Champion;
-        var cp = new StackPanel();
-        cp.Children.Add(CareerKit.Center(Ui.Text("CAMPEÃO", 22, CareerKit.Gold)));
-        var cl = CareerKit.Logo(champ, 96); cl.HorizontalAlignment = HorizontalAlignment.Center; cl.Margin = new Thickness(0, 6, 0, 6);
-        cp.Children.Add(cl);
-        cp.Children.Add(CareerKit.Center(Ui.Text(champ == null ? "A definir" : CareerKit.Name(champ), 22, Brushes.White)));
-        var cb = new Border { Width = boxW, Background = CareerKit.CardBg, BorderBrush = CareerKit.Gold, BorderThickness = new Thickness(0, 3, 0, 0), Padding = new Thickness(8), Child = cp };
-        cb.Measure(new Size(boxW, double.PositiveInfinity));
-        Canvas.SetLeft(cb, cx); Canvas.SetTop(cb, cy - cb.DesiredSize.Height / 2);
-        cv.Children.Add(cb);
-        return cv;
-    }
-
-    // Caixa de uma serie de playoff: duas linhas (logo, nome, mapas vencidos)
-    FrameworkElement Match(SeriesState s, double w, double h)
-    {
-        var p = new StackPanel();
-        int[] wins = s == null ? new[] { 0, 0 } : CareerKit.Wins(s);
-        for (int k = 0; k < 2; k++) {
-            string id = s == null ? null : (k == 0 ? s.A : s.B);
-            var d = new DockPanel { Height = h / 2 - 1, LastChildFill = true };
-            var lg = CareerKit.Logo(id, h / 2 - 6); lg.Margin = new Thickness(0, 0, 8, 0);
-            DockPanel.SetDock(lg, Dock.Left);
-            d.Children.Add(lg);
-            var sc = Ui.Text(s == null || s.Maps.Count == 0 ? "" : wins[k].ToString(), 20, Brushes.White);
-            sc.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(sc, Dock.Right);
-            d.Children.Add(sc);
-            var nm = Ui.Text(id == null ? "A definir" : CareerKit.Name(id), 17, id == null ? CareerKit.Gray(120) : Brushes.White);
-            nm.VerticalAlignment = VerticalAlignment.Center; nm.TextTrimming = TextTrimming.CharacterEllipsis;
-            d.Children.Add(nm);
-            if (s != null && s.Winner != null && s.Winner != id) d.Opacity = 0.35;
-            p.Children.Add(d);
-        }
-        var b = new Border { Width = w, Height = h, Background = CareerKit.CardBg, Padding = new Thickness(6, 0, 8, 0), Child = p,
-            BorderBrush = s != null && (s.A == me || s.B == me) ? CareerKit.Gold : Brushes.White, BorderThickness = new Thickness(3, 0, 0, 0) };
-        if (s != null && s.Maps.Count > 0) {
-            string tip = CareerKit.Name(s.A) + " vs " + CareerKit.Name(s.B);
-            foreach (var g in s.Maps) if (g.Winner != null) tip += "\n" + Data.MapName(g.Map) + "  " + g.ScoreA + " - " + g.ScoreB;
-            b.ToolTip = tip;
-        }
-        return b;
     }
 }
