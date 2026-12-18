@@ -52,6 +52,10 @@ public class LoadoutPage : Grid
     readonly Weapon[] Knives;
     Weapon primary, secondary, knife;
     int tab;   // 0 = primaria, 1 = secundaria, 2 = faca
+    // Skins de armas: arma -> skins (Img = PNG de preview, Desc = luvas); escolha: arma -> Id
+    readonly Dictionary<string, List<Weapon>> skins = new Dictionary<string, List<Weapon>>();
+    readonly Dictionary<string, string> chosenSkin = new Dictionary<string, string>();
+    readonly StackPanel skinRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
 
     readonly Image weaponImg = new Image();
     readonly TextBlock status = new TextBlock();
@@ -77,6 +81,10 @@ public class LoadoutPage : Grid
         Knives = new[] { new Weapon("default", "Faca padrão", "", "A faca original do CS 1.6.") }
             .Concat(KnifeCatalog.Load(Data.ModDir).Select(k => new Weapon(k.Id, k.Name, k.Preview, k.Gloves == "" ? "Sem luvas" : k.Gloves)))
             .ToArray();
+        foreach (var sk in SkinCatalog.Load(Data.ModDir)) {
+            if (!skins.ContainsKey(sk.Weapon)) skins[sk.Weapon] = new List<Weapon>();
+            skins[sk.Weapon].Add(new Weapon(sk.Id, sk.Name.Contains("|") ? sk.Name.Substring(sk.Name.IndexOf('|') + 1).Trim() : sk.Name, sk.Preview, sk.Gloves));
+        }
         LoadIni();
 
         // Fundo: parede de tijolos + foco de luz + vinheta (o titulo vem depois, por cima da arma)
@@ -123,6 +131,7 @@ public class LoadoutPage : Grid
         tabPrim.MouseLeftButtonUp += (s, e) => SetTab(0);
         tabSec.MouseLeftButtonUp += (s, e) => SetTab(1);
         tabKnife.MouseLeftButtonUp += (s, e) => SetTab(2);
+        bar.Children.Add(skinRow);
         bar.Children.Add(tabs);
 
         scroller.Content = cards;
@@ -155,7 +164,40 @@ public class LoadoutPage : Grid
         StyleTab(tabSec, "Secundária", t == 1);
         StyleTab(tabKnife, "Faca e luvas", t == 2);
         BuildCards();
+        BuildSkins();
         ShowWeapon(Current());
+    }
+
+    // Linha de skins da arma selecionada (so nas abas de arma, se houver skins dela)
+    void BuildSkins()
+    {
+        skinRow.Children.Clear();
+        var w = Current();
+        if (tab == 2 || !skins.ContainsKey(w.Id)) { skinRow.Visibility = Visibility.Collapsed; return; }
+        skinRow.Visibility = Visibility.Visible;
+        var label = Ui.Text("SKIN", 18, new SolidColorBrush(Color.FromRgb(170, 170, 170)));
+        label.VerticalAlignment = VerticalAlignment.Center; label.Margin = new Thickness(0, 0, 12, 0);
+        skinRow.Children.Add(label);
+        string cur; chosenSkin.TryGetValue(w.Id, out cur);
+        var opts = new List<Weapon> { new Weapon("", "Padrão", "", "") };
+        opts.AddRange(skins[w.Id]);
+        foreach (var sk in opts) {
+            bool sel = (cur ?? "") == sk.Id;
+            var txt = sk.Desc == "" ? sk.Name : sk.Name + "  ·  " + sk.Desc;
+            var chip = new Border {
+                Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0), Cursor = Cursors.Hand,
+                Background = new SolidColorBrush(sel ? Color.FromArgb(235, 48, 48, 48) : Color.FromArgb(200, 22, 22, 22)),
+                BorderBrush = sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(110, 110, 110)),
+                BorderThickness = new Thickness(sel ? 4 : 2, 0, 0, 0),
+                Child = Ui.Text(txt, 16, sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(200, 200, 200)))
+            };
+            var pick = sk;
+            chip.MouseLeftButtonUp += (s, e) => {
+                if (pick.Id == "") chosenSkin.Remove(w.Id); else chosenSkin[w.Id] = pick.Id;
+                SaveIni(); BuildSkins(); ShowWeapon(w);
+            };
+            skinRow.Children.Add(chip);
+        }
     }
 
     static void StyleTab(TextBlock t, string name, bool active)
@@ -201,12 +243,20 @@ public class LoadoutPage : Grid
         if (tab == 0) primary = w; else if (tab == 1) secondary = w; else knife = w;
         SaveIni();
         BuildCards();
+        BuildSkins();
         ShowWeapon(w);
     }
 
     void ShowWeapon(Weapon w)
     {
-        if (tab == 2) {
+        // skin escolhida com foto: mostra a foto (reta), como na faca
+        string skinId; Weapon skin = null;
+        if (tab < 2 && chosenSkin.TryGetValue(w.Id, out skinId) && skins.ContainsKey(w.Id))
+            skin = skins[w.Id].FirstOrDefault(x => x.Id == skinId);
+        if (skin != null && File.Exists(skin.Img)) {
+            weaponImg.Source = new BitmapImage(new Uri(skin.Img)) { DecodePixelWidth = 820 };
+            weaponImg.RenderTransform = new RotateTransform(0);
+        } else if (tab == 2) {
             // faca: foto de preview do pack (reta, sem inclinar); faca padrao nao tem imagem
             weaponImg.Source = File.Exists(w.Img) ? new BitmapImage(new Uri(w.Img)) { DecodePixelWidth = 820 } : null;
             weaponImg.RenderTransform = new RotateTransform(0);
@@ -232,13 +282,15 @@ public class LoadoutPage : Grid
             if (k == "primary") primary = Primaries.FirstOrDefault(w => w.Id == v) ?? primary;
             else if (k == "secondary") secondary = Secondaries.FirstOrDefault(w => w.Id == v) ?? secondary;
             else if (k == "knife") knife = Knives.FirstOrDefault(w => w.Id == v) ?? knife;
+            else if (k.StartsWith("skin_") && v != "") chosenSkin[k.Substring(5)] = v;
         }
     }
 
     void SaveIni()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(IniPath));
-        File.WriteAllText(IniPath, "primary=" + primary.Id + "\r\nsecondary=" + secondary.Id + "\r\nknife=" + knife.Id + "\r\n");
+        File.WriteAllText(IniPath, "primary=" + primary.Id + "\r\nsecondary=" + secondary.Id + "\r\nknife=" + knife.Id + "\r\n"
+            + string.Concat(chosenSkin.Select(kv => "skin_" + kv.Key + "=" + kv.Value + "\r\n")));
     }
 
 }

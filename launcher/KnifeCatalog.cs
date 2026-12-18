@@ -26,3 +26,24 @@ public static class KnifeCatalog
         return list;
     }
 }
+
+// Skins de armas (kontra\skins.json, gerado por tools\import-skins.ps1).
+// A escolha vai para loadout.ini como skin_<arma>=<Id>; sem a linha = modelo original.
+public class Skin
+{
+    public string Id, Weapon, Name, Gloves, Model, Preview;
+}
+
+public static class SkinCatalog
+{
+    public static List<Skin> Load(string modDir)
+    {
+        string path = Path.Combine(modDir, "kontra\\skins.json");
+        if (!File.Exists(path)) return new List<Skin>();
+        List<Skin> list = new JavaScriptSerializer().Deserialize<List<Skin>>(File.ReadAllText(path));
+        if (list == null) return new List<Skin>();
+        foreach (Skin s in list)
+            if (!string.IsNullOrEmpty(s.Preview)) s.Preview = Path.Combine(modDir, s.Preview);
+        return list;
+    }
+}
