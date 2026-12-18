@@ -18,7 +18,7 @@ static class Program
         string cs = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cstrike");
         if (args.Contains("--teste")) { Environment.Exit(LoadoutPage.SelfTest(cs)); }
         if (args.Contains("--teste-mapas")) { Environment.Exit(Data.SelfTestMapNames()); }
-        if (args.Contains("--teste-carreira")) { Environment.Exit(CareerEngine.SelfTest()); }
+        if (args.Contains("--teste-carreira")) { Data.Load(); Environment.Exit(CareerEngine.SelfTest()); } // usa os times reais
         if (!Directory.Exists(cs)) {
             MessageBox.Show("Pasta cstrike não encontrada.\nO KONTRA.exe precisa ficar na pasta do Counter-Strike 1.6.", "KONTRA 1.6");
             return;
