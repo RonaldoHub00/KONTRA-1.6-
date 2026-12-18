@@ -1,6 +1,4 @@
-// KONTRA 1.6 - launcher (por enquanto so a tela de Loadout).
-// WPF sem XAML, compilado pelo csc.exe do .NET Framework que ja vem no Windows
-// (C# 5: sem $"", sem ?.). O exe fica na raiz da pasta do MOD (deploy.ps1).
+// KONTRA 1.6 - tela de Loadout (grava cstrike\tdm\loadout.ini, lido pelo tdm_core).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -20,7 +18,7 @@ class Weapon
     public Weapon(string id, string name, string img, string desc) { Id = id; Name = name; Img = img; Desc = desc; }
 }
 
-class LoadoutWindow : Window
+public class LoadoutPage : Grid
 {
     // Id = nome da arma no jogo sem "weapon_" (o tdm_core usa a mesma lista)
     static readonly Weapon[] Primaries = {
@@ -59,20 +57,8 @@ class LoadoutWindow : Window
     readonly StackPanel cards = new StackPanel { Orientation = Orientation.Horizontal };
     readonly ScrollViewer scroller = new ScrollViewer();
 
-    [STAThread]
-    static void Main(string[] args)
-    {
-        string cs = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cstrike");
-        if (args.Contains("--teste")) { Environment.Exit(SelfTest(cs)); }
-        if (!Directory.Exists(cs)) {
-            MessageBox.Show("Pasta cstrike não encontrada.\nO KONTRA.exe precisa ficar na pasta do Counter-Strike 1.6.", "KONTRA 1.6");
-            return;
-        }
-        new Application().Run(new LoadoutWindow(cs));
-    }
-
     // Carrega todas as imagens de arma; codigo de saida = numero de falhas
-    static int SelfTest(string cs)
+    public static int SelfTest(string cs)
     {
         int fails = 0;
         foreach (var w in Primaries.Concat(Secondaries)) {
@@ -83,23 +69,14 @@ class LoadoutWindow : Window
         return fails;
     }
 
-    LoadoutWindow(string cs)
+    public LoadoutPage()
     {
-        cstrike = cs;
-        Title = "KONTRA 1.6";
-        Width = 1280; Height = 760;
-        Background = Brushes.Black;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        cstrike = Data.Cstrike;
         LoadIni();
 
-        // Tudo e desenhado em 1280x720 e escalado pelo Viewbox
-        var root = new Grid { Width = 1280, Height = 720, ClipToBounds = true };
-        Content = new Viewbox { Child = root };
-
-        // Fundo: parede de tijolos + foco de luz + vinheta
-        root.Children.Add(new Rectangle { Fill = Ui.BrickBrush() });
-        root.Children.Add(new Rectangle { Fill = Ui.Radial(0.5, 0.45, 0.42, Color.FromArgb(110, 255, 244, 225), Color.FromArgb(0, 255, 244, 225)) });
-        root.Children.Add(new Rectangle { Fill = Ui.Radial(0.5, 0.5, 0.75, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(235, 0, 0, 0)) });
+        // Fundo: parede de tijolos + foco de luz + vinheta (o titulo vem depois, por cima da arma)
+        Ui.Decorate(this, null, null);
+        var root = this;
 
         // Arma no centro, inclinada, com sombra projetada na parede
         weaponImg.Width = 820; weaponImg.Height = 260;
@@ -146,14 +123,16 @@ class LoadoutWindow : Window
         bar.Children.Add(tabs);
 
         scroller.Content = cards;
+        scroller.Focusable = false; // senao as setas rolam a lista em vez de trocar a arma
         scroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
         scroller.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         scroller.PreviewMouseWheel += (s, e) => { scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset - e.Delta); e.Handled = true; };
         bar.Children.Add(scroller);
         root.Children.Add(bar);
 
-        // 1 = primaria, 2 = secundaria; setas trocam a arma
-        KeyDown += (s, e) => {
+        // 1 = primaria, 2 = secundaria; setas trocam a arma (Nav da o foco a tela)
+        Focusable = true; FocusVisualStyle = null;
+        PreviewKeyDown += (s, e) => {
             if (e.Key == Key.D1 || e.Key == Key.NumPad1) SetTab(true);
             else if (e.Key == Key.D2 || e.Key == Key.NumPad2) SetTab(false);
             else if (e.Key == Key.Left || e.Key == Key.Right) Step(e.Key == Key.Right ? 1 : -1);

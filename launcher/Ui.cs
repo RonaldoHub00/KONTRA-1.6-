@@ -37,6 +37,69 @@ public static class Ui
         return new DrawingBrush(dg) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 140, 80), ViewportUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, 140, 80), ViewboxUnits = BrushMappingMode.Absolute };
     }
 
+    public static Brush Gray(byte v) { return new SolidColorBrush(Color.FromRgb(v, v, v)); }
+
+    // ---- tela padrao --------------------------------------------------------
+    // Transforma um Grid em tela 1280x720: tijolos + foco de luz + vinheta + titulo com barra branca.
+    public static void Decorate(Grid g, string title, string subtitle)
+    {
+        g.Width = 1280; g.Height = 720; g.ClipToBounds = true;
+        g.Children.Add(new System.Windows.Shapes.Rectangle { Fill = BrickBrush() });
+        g.Children.Add(new System.Windows.Shapes.Rectangle { Fill = Radial(0.5, 0.45, 0.42, Color.FromArgb(110, 255, 244, 225), Color.FromArgb(0, 255, 244, 225)) });
+        g.Children.Add(new System.Windows.Shapes.Rectangle { Fill = Radial(0.5, 0.5, 0.75, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(235, 0, 0, 0)) });
+        if (title == null) return;
+        var head = new StackPanel { Margin = new Thickness(36, 28, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new System.Windows.Shapes.Rectangle { Width = 9, Height = 74, Fill = Brushes.White, Margin = new Thickness(0, 6, 14, 0) });
+        row.Children.Add(Text(title, 88, Brushes.White));
+        head.Children.Add(row);
+        var sub = Text(subtitle ?? "", 20, Gray(170));
+        sub.FontStyle = FontStyles.Italic; sub.Margin = new Thickness(4, -6, 0, 0);
+        head.Children.Add(sub);
+        g.Children.Add(head);
+    }
+
+    // Cartao escuro translucido com borda branca a esquerda (selecionado = mais claro e borda grossa)
+    public static Border Card(UIElement child, bool selected)
+    {
+        var b = new Border { Child = child, Padding = new Thickness(12, 8, 10, 8) };
+        StyleCard(b, selected);
+        return b;
+    }
+
+    public static void StyleCard(Border b, bool selected)
+    {
+        b.Background = new SolidColorBrush(selected ? Color.FromArgb(235, 48, 48, 48) : Color.FromArgb(215, 22, 22, 22));
+        b.BorderBrush = selected ? Brushes.White : Gray(120);
+        b.BorderThickness = new Thickness(selected ? 5 : 3, 0, 0, 0);
+    }
+
+    // Botao no estilo dos cartoes; clareia com o mouse em cima
+    public static Border Button(string text, double size, System.Action click)
+    {
+        var b = Card(Text(text, size, Brushes.White), false);
+        b.Cursor = System.Windows.Input.Cursors.Hand;
+        b.MouseEnter += (s, e) => StyleCard(b, true);
+        b.MouseLeave += (s, e) => StyleCard(b, false);
+        b.MouseLeftButtonUp += (s, e) => click();
+        return b;
+    }
+
+    // Logo colorido do time num quadrado size x size (sem PNG: as iniciais do nome)
+    public static FrameworkElement TeamLogo(Team t, double size)
+    {
+        var src = Data.Logo(t);
+        if (src != null) {
+            var img = new Image { Source = src, Width = size, Height = size, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            return img;
+        }
+        string name = t == null ? "?" : t.Name;
+        var txt = Text(name.Length > 3 ? name.Substring(0, 3).ToUpper() : name.ToUpper(), size * 0.36, Gray(200));
+        txt.HorizontalAlignment = HorizontalAlignment.Center; txt.VerticalAlignment = VerticalAlignment.Center;
+        return new Border { Width = size, Height = size, Background = new SolidColorBrush(Color.FromArgb(160, 60, 60, 60)), Child = txt };
+    }
+
     // TGA 24/32 bits sem compressao -> imagem WPF.
     // shortcut: nao le TGA com RLE; todas as gfx/vgui do CS 1.6 sao sem compressao.
     public static BitmapSource LoadTga(string path)
