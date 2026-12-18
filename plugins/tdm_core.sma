@@ -281,6 +281,17 @@ public msgVguiMenu(msgid, dest, id)
     return PLUGIN_HANDLED;
 }
 
+// Slot liberado (bot kickado / jogador saiu): quem entrar nele nao herda a sequencia
+public client_disconnected(id)
+{
+    g_streak[id] = 0;
+    g_mult[id] = false;
+    g_kills[id] = 0;
+    g_deaths[id] = 0;
+    g_ignoreDeath[id] = false;
+    remove_task(id);
+}
+
 // ---------------------------------------------------------------------------
 public cmdBlocked(id)
 {
