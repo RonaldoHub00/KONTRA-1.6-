@@ -205,6 +205,7 @@ public taskSetup()
 
     // sem economia
     set_cvar_num("mp_startmoney", 0);
+    set_cvar_num("mp_maxmoney", 0);     // kill nao paga: dinheiro fica sempre em 0
     set_cvar_num("mp_buytime", 0);
     set_cvar_num("mp_buy_anywhere", 0);
 
