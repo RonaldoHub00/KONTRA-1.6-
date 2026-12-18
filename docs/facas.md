@@ -30,7 +30,7 @@ O launcher grava a faca em `cstrike\tdm\loadout.ini`:
 knife=m9_bayonet_fade_sport_hedge_maze
 ```
 
-`knife=default`, sem a linha ou com um id que não existe: fica a faca original do CS. O plugin `kontra_knives` relê o arquivo a cada respawn. Os bots ganham uma faca sorteada.
+`knife=default`, sem a linha ou com um id que não existe: fica a faca original do CS. O plugin `kontra_knives` carrega só a faca escolhida, no início do mapa: trocar a faca vale a partir da próxima partida.
 
 ## Repositório
 
