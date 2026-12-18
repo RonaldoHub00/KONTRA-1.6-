@@ -429,6 +429,9 @@ public class CareerPage : Grid
         line.Margin = new Thickness(0, 22, 0, 2);
         p.Children.Add(line);
         p.Children.Add(Ui.Text("Seu time joga de Terrorista.", 18, CareerKit.Gray(170)));
+        // nivel dos bots: sorteado uma vez por serie (vale para todos os mapas dela)
+        if (s.BotLevel == 0) { s.BotLevel = CareerEngine.DrawBotLevel(s.Stage); Save(); }
+        p.Children.Add(Ui.Text("Bots: " + new[] { "", "Fácil", "Médio", "Difícil" }[s.BotLevel], 22, s.BotLevel == 3 ? new SolidColorBrush(Color.FromRgb(230, 90, 80)) : CareerKit.Gray(220)));
         Screen(CareerKit.Title("PARTIDA", CareerKit.Stage(s.Stage).ToUpper() + "  ·  " + CareerKit.Bo(s)), Framed(p),
             CareerKit.Buttons(CareerKit.Button("Jogar", true, () => Launch(s, next)), CareerKit.Button("Menu", false, Nav.Home)));
     }
@@ -440,6 +443,7 @@ public class CareerPage : Grid
         p.Children.Add(Ui.Text(Data.MapName(g.Map) + " — " + CareerKit.Name(s.A) + " vs " + CareerKit.Name(s.B), 26, CareerKit.Gray(220)));
         p.Children.Add(Ui.Text("Quando a partida acabar, feche o jogo para voltar aqui.", 20, CareerKit.Gray(170)));
         Screen(CareerKit.Title("PARTIDA", CareerKit.Stage(s.Stage).ToUpper() + "  ·  " + CareerKit.Bo(s)), Framed(p));
+        MatchRunner.BotLevel = s.BotLevel;
         MatchRunner.Play(Data.Find(s.A), Data.Find(s.B), g.Map, r => {
             if (r == null || r.Aborted) { Aborted(s, g); return; }
             g.ScoreA = r.ScoreT; g.ScoreB = r.ScoreCT; // meu time e sempre o lado T

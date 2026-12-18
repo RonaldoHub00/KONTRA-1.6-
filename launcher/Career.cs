@@ -375,10 +375,31 @@ public static class CareerEngine
     // ---------------------------------------------------------------- SelfTest
 
     // Retorna o numero de falhas. Usa sementes fixas e nao toca no save real.
+    // Nivel dos bots da serie: suico 70% facil / 25% medio / 5% dificil,
+    // playoffs 40/40/20, final 80% medio / 20% dificil. 1 facil, 2 medio, 3 dificil.
+    public static int DrawBotLevel(string stage)
+    {
+        int r = rng.Next(100);
+        int easy, medium;
+        if (stage != null && stage.StartsWith("swiss")) { easy = 70; medium = 25; }
+        else if (stage == "final") { easy = 0; medium = 80; }
+        else { easy = 40; medium = 40; }
+        return r < easy ? 1 : r < easy + medium ? 2 : 3;
+    }
+
     public static int SelfTest()
     {
         Random saved = rng;
         List<string> fails = new List<string>();
+        // sorteio de nivel: 20000 series por fase, cada % dentro de 2 pontos do pedido
+        rng = new Random(42);
+        foreach (var exp in new[] { new { St = "swiss-1", P = new[] { 70, 25, 5 } }, new { St = "qf", P = new[] { 40, 40, 20 } }, new { St = "final", P = new[] { 0, 80, 20 } } })
+        {
+            int[] n = new int[4];
+            for (int i = 0; i < 20000; i++) n[DrawBotLevel(exp.St)]++;
+            for (int l = 1; l <= 3; l++)
+                if (Math.Abs(n[l] * 100.0 / 20000 - exp.P[l - 1]) > 2) fails.Add("nivel dos bots fora do pedido em " + exp.St);
+        }
         try
         {
             List<Team> byRating = Data.Teams.OrderBy(t => t.Rating).ToList();

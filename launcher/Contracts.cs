@@ -48,6 +48,7 @@ public class SeriesState
     public string Stage;     // "swiss-1".."swiss-5", "r16", "qf", "sf", "final"
     public List<MapGame> Maps = new List<MapGame>();
     public string Winner;    // Id, null enquanto nao terminou
+    public int BotLevel;     // nivel dos bots sorteado para a serie: 0 = ainda nao, 1 facil, 2 medio, 3 dificil
 }
 
 public class EventState

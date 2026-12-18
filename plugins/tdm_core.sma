@@ -58,6 +58,7 @@ new g_teamLogo[2][32];             // id do logo (ex.: "furia")
 new g_logoIcon[2][48];             // nome do icone no hud.txt (ex.: "tdm_logo_furia")
 new g_msgVguiMenu;
 new g_resultMsg[160];
+new g_botLevel;                    // 0 = deixa o yapb.cfg decidir
 
 // Armas disponiveis (indice -> classname, id CSW, municao reserva maxima)
 new const PRIM_NAME[][] = { "weapon_ak47", "weapon_m4a1", "weapon_awp", "weapon_famas", "weapon_galil",
@@ -170,6 +171,8 @@ loadConfig()
                 new Float:t = str_to_float(val);
                 if (t >= 5.0)
                     g_overtimeTime = t;
+            } else if (equali(key, "bot_difficulty")) {
+                g_botLevel = str_to_num(val);   // 1 facil, 2 medio, 3 dificil (niveis do YaPB)
             }
         }
         fclose(f);
@@ -234,7 +237,16 @@ public taskSetup()
     set_cvar_num("mp_hostagepenalty", 0);
     set_cvar_num("mp_hostage_hurtable", 0);
 
+    applyBotLevel();
     removeObjectives();
+}
+
+// nivel dos bots sorteado pelo launcher (carreira); yb_difficulty vale tambem para bots ja criados
+applyBotLevel()
+{
+    if (g_botLevel < 1 || g_botLevel > 3) return;
+    set_cvar_num("yb_difficulty", g_botLevel);
+    log_amx("BOTS: nivel %d", g_botLevel);
 }
 
 // Remove tudo que lembra objetivo: C4, refens, VIP, zonas de compra/resgate
@@ -308,6 +320,7 @@ public evRoundStart()
     if (!g_started) {
         g_started = true;
         g_endTime = get_gametime() + g_matchTime;
+        applyBotLevel();   // de novo: o yapb.cfg pode ter rodado depois do taskSetup
 
         // humanos que por algum motivo ainda nao nasceram: coloca no mapa
         for (new id = 1; id <= get_maxplayers(); id++) {

@@ -10,6 +10,10 @@ using System.Windows;
 
 public static class MatchRunner
 {
+    // Nivel dos bots da proxima partida (1 facil, 2 medio, 3 dificil); 0 = o padrao do yapb.cfg.
+    // Vale so para a proxima chamada de Play (a carreira define; a Partida Rapida nao).
+    public static int BotLevel;
+
     // O humano sempre joga no lado T
     public static void Play(Team human, Team enemy, string map, Action<MatchResult> done)
     {
@@ -19,7 +23,9 @@ public static class MatchRunner
         File.WriteAllText(Path.Combine(tdm, "match_config.ini"),
             "team_t=" + human.Name + "\r\nteam_ct=" + enemy.Name +
             "\r\nlogo_t=" + human.Id + "\r\nlogo_ct=" + enemy.Id +
-            "\r\ntime_limit=240\r\novertime_time=30\r\nmap=" + map + "\r\n");
+            "\r\ntime_limit=240\r\novertime_time=30\r\nmap=" + map + "\r\n" +
+            (BotLevel > 0 ? "bot_difficulty=" + BotLevel + "\r\n" : ""));
+        BotLevel = 0;
         if (File.Exists(resultPath)) File.Delete(resultPath);
 
         Process game;
