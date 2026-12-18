@@ -48,12 +48,14 @@ public class LoadoutPage : Grid
     };
 
     readonly string cstrike;
-    Weapon primary, secondary;
-    bool primaryTab = true;
+    // Facas com luvas: kontra\knives.json (tools\import-knives.ps1); Img = PNG de preview, Desc = luvas
+    readonly Weapon[] Knives;
+    Weapon primary, secondary, knife;
+    int tab;   // 0 = primaria, 1 = secundaria, 2 = faca
 
     readonly Image weaponImg = new Image();
     readonly TextBlock status = new TextBlock();
-    readonly TextBlock tabPrim = new TextBlock(), tabSec = new TextBlock();
+    readonly TextBlock tabPrim = new TextBlock(), tabSec = new TextBlock(), tabKnife = new TextBlock();
     readonly StackPanel cards = new StackPanel { Orientation = Orientation.Horizontal };
     readonly ScrollViewer scroller = new ScrollViewer();
 
@@ -72,6 +74,9 @@ public class LoadoutPage : Grid
     public LoadoutPage()
     {
         cstrike = Data.Cstrike;
+        Knives = new[] { new Weapon("default", "Faca padrão", "", "A faca original do CS 1.6.") }
+            .Concat(KnifeCatalog.Load(Data.ModDir).Select(k => new Weapon(k.Id, k.Name, k.Preview, k.Gloves == "" ? "Sem luvas" : k.Gloves)))
+            .ToArray();
         LoadIni();
 
         // Fundo: parede de tijolos + foco de luz + vinheta (o titulo vem depois, por cima da arma)
@@ -110,16 +115,14 @@ public class LoadoutPage : Grid
         // Barra de baixo: abas + cartoes
         var bar = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 40, 26) };
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
-        foreach (var t in new[] { tabPrim, tabSec }) {
+        foreach (var t in new[] { tabPrim, tabSec, tabKnife }) {
             t.FontFamily = Ui.Font; t.Margin = new Thickness(0, 0, 18, 0); t.Cursor = Cursors.Hand;
             t.VerticalAlignment = VerticalAlignment.Bottom;
             tabs.Children.Add(t);
         }
-        tabPrim.MouseLeftButtonUp += (s, e) => SetTab(true);
-        tabSec.MouseLeftButtonUp += (s, e) => SetTab(false);
-        var faca = Ui.Text("Faca: sempre equipada", 16, new SolidColorBrush(Color.FromRgb(140, 140, 140)));
-        faca.VerticalAlignment = VerticalAlignment.Bottom;
-        tabs.Children.Add(faca);
+        tabPrim.MouseLeftButtonUp += (s, e) => SetTab(0);
+        tabSec.MouseLeftButtonUp += (s, e) => SetTab(1);
+        tabKnife.MouseLeftButtonUp += (s, e) => SetTab(2);
         bar.Children.Add(tabs);
 
         scroller.Content = cards;
@@ -130,24 +133,29 @@ public class LoadoutPage : Grid
         bar.Children.Add(scroller);
         root.Children.Add(bar);
 
-        // 1 = primaria, 2 = secundaria; setas trocam a arma (Nav da o foco a tela)
+        // 1 = primaria, 2 = secundaria, 3 = faca; setas trocam a arma (Nav da o foco a tela)
         Focusable = true; FocusVisualStyle = null;
         PreviewKeyDown += (s, e) => {
-            if (e.Key == Key.D1 || e.Key == Key.NumPad1) SetTab(true);
-            else if (e.Key == Key.D2 || e.Key == Key.NumPad2) SetTab(false);
+            if (e.Key == Key.D1 || e.Key == Key.NumPad1) SetTab(0);
+            else if (e.Key == Key.D2 || e.Key == Key.NumPad2) SetTab(1);
+            else if (e.Key == Key.D3 || e.Key == Key.NumPad3) SetTab(2);
             else if (e.Key == Key.Left || e.Key == Key.Right) Step(e.Key == Key.Right ? 1 : -1);
         };
 
-        SetTab(true);
+        SetTab(0);
     }
 
-    void SetTab(bool prim)
+    Weapon[] List() { return tab == 0 ? Primaries : tab == 1 ? Secondaries : Knives; }
+    Weapon Current() { return tab == 0 ? primary : tab == 1 ? secondary : knife; }
+
+    void SetTab(int t)
     {
-        primaryTab = prim;
-        StyleTab(tabPrim, "Primária", prim);
-        StyleTab(tabSec, "Secundária", !prim);
+        tab = t;
+        StyleTab(tabPrim, "Primária", t == 0);
+        StyleTab(tabSec, "Secundária", t == 1);
+        StyleTab(tabKnife, "Faca e luvas", t == 2);
         BuildCards();
-        ShowWeapon(prim ? primary : secondary);
+        ShowWeapon(Current());
     }
 
     static void StyleTab(TextBlock t, string name, bool active)
@@ -160,9 +168,8 @@ public class LoadoutPage : Grid
     void BuildCards()
     {
         cards.Children.Clear();
-        var list = primaryTab ? Primaries : Secondaries;
-        var current = primaryTab ? primary : secondary;
-        foreach (var w in list) {
+        var current = Current();
+        foreach (var w in List()) {
             bool sel = w == current;
             var panel = new StackPanel();
             panel.Children.Add(Ui.Text(w.Name, 22, sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(210, 210, 210))));
@@ -184,14 +191,14 @@ public class LoadoutPage : Grid
 
     void Step(int dir)
     {
-        var list = primaryTab ? Primaries : Secondaries;
-        int i = Array.IndexOf(list, primaryTab ? primary : secondary);
+        var list = List();
+        int i = Array.IndexOf(list, Current());
         Select(list[(i + dir + list.Length) % list.Length]);
     }
 
     void Select(Weapon w)
     {
-        if (primaryTab) primary = w; else secondary = w;
+        if (tab == 0) primary = w; else if (tab == 1) secondary = w; else knife = w;
         SaveIni();
         BuildCards();
         ShowWeapon(w);
@@ -199,9 +206,16 @@ public class LoadoutPage : Grid
 
     void ShowWeapon(Weapon w)
     {
-        weaponImg.Source = Ui.LoadTga(Path.Combine(cstrike, "gfx\\vgui\\" + w.Img + ".tga"));
+        if (tab == 2) {
+            // faca: foto de preview do pack (reta, sem inclinar); faca padrao nao tem imagem
+            weaponImg.Source = File.Exists(w.Img) ? new BitmapImage(new Uri(w.Img)) { DecodePixelWidth = 820 } : null;
+            weaponImg.RenderTransform = new RotateTransform(0);
+        } else {
+            weaponImg.Source = Ui.LoadTga(Path.Combine(cstrike, "gfx\\vgui\\" + w.Img + ".tga"));
+            weaponImg.RenderTransform = new RotateTransform(-14);
+        }
         weaponImg.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
-        status.Text = "PRIMÁRIA: " + primary.Name.ToUpper() + "  /  SECUNDÁRIA: " + secondary.Name.ToUpper() + "  /  FACA";
+        status.Text = "PRIMÁRIA: " + primary.Name.ToUpper() + "  /  SECUNDÁRIA: " + secondary.Name.ToUpper() + "  /  FACA: " + knife.Name.ToUpper();
     }
 
     // ---- loadout.ini (lido pelo tdm_core a cada respawn) --------------------
@@ -209,7 +223,7 @@ public class LoadoutPage : Grid
 
     void LoadIni()
     {
-        primary = Primaries[0]; secondary = Secondaries[0];
+        primary = Primaries[0]; secondary = Secondaries[0]; knife = Knives[0];
         if (!File.Exists(IniPath)) return;
         foreach (var line in File.ReadAllLines(IniPath)) {
             var kv = line.Split(new[] { '=' }, 2);
@@ -217,13 +231,14 @@ public class LoadoutPage : Grid
             string k = kv[0].Trim().ToLower(), v = kv[1].Trim().ToLower();
             if (k == "primary") primary = Primaries.FirstOrDefault(w => w.Id == v) ?? primary;
             else if (k == "secondary") secondary = Secondaries.FirstOrDefault(w => w.Id == v) ?? secondary;
+            else if (k == "knife") knife = Knives.FirstOrDefault(w => w.Id == v) ?? knife;
         }
     }
 
     void SaveIni()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(IniPath));
-        File.WriteAllText(IniPath, "primary=" + primary.Id + "\r\nsecondary=" + secondary.Id + "\r\n");
+        File.WriteAllText(IniPath, "primary=" + primary.Id + "\r\nsecondary=" + secondary.Id + "\r\nknife=" + knife.Id + "\r\n");
     }
 
 }
