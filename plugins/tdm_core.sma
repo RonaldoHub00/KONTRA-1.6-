@@ -24,6 +24,7 @@
 #include <hamsandwich>
 #include <cstrike>
 #include <engine>
+#include <fun>
 
 #define PLUGIN  "FPS Assassino - TDM Core"
 #define VERSION "1.2.0"
@@ -56,6 +57,18 @@ new g_teamName[2][32];             // [0] = T (esquerda), [1] = CT (direita)
 new g_teamLogo[2][32];             // id do logo (ex.: "furia")
 new g_logoIcon[2][48];             // nome do icone no hud.txt (ex.: "tdm_logo_furia")
 new g_msgVguiMenu;
+
+// Armas disponiveis (indice -> classname, id CSW, municao reserva maxima)
+new const PRIM_NAME[][] = { "weapon_ak47", "weapon_m4a1", "weapon_awp", "weapon_famas", "weapon_galil",
+    "weapon_aug", "weapon_sg552", "weapon_m3", "weapon_xm1014", "weapon_mp5navy", "weapon_p90",
+    "weapon_ump45", "weapon_mac10", "weapon_tmp", "weapon_scout" };
+new const PRIM_CSW[]  = { CSW_AK47, CSW_M4A1, CSW_AWP, CSW_FAMAS, CSW_GALIL, CSW_AUG, CSW_SG552, CSW_M3,
+    CSW_XM1014, CSW_MP5NAVY, CSW_P90, CSW_UMP45, CSW_MAC10, CSW_TMP, CSW_SCOUT };
+new const PRIM_BP[]   = { 90, 90, 30, 90, 90, 90, 90, 32, 32, 120, 100, 100, 100, 120, 90 };
+
+new const SEC_NAME[][] = { "weapon_usp", "weapon_glock18", "weapon_p228", "weapon_deagle", "weapon_elite", "weapon_fiveseven" };
+new const SEC_CSW[]  = { CSW_USP, CSW_GLOCK18, CSW_P228, CSW_DEAGLE, CSW_ELITE, CSW_FIVESEVEN };
+new const SEC_BP[]   = { 100, 120, 52, 35, 120, 100 };
 
 // ---------------------------------------------------------------------------
 public plugin_init()
@@ -377,11 +390,35 @@ public hamSpawnPost(id)
                 engfunc(EngFunc_RemoveEntity, ent);
         }
 
+        // bots recebem faca + pistola e arma primaria sorteadas
+        if (is_user_bot(id))
+            giveWeapons(id, random(sizeof PRIM_NAME), random(sizeof SEC_NAME));
+
         // icones dos times no HUD (logo de cada equipe)
         if (!is_user_bot(id))
             showTeamIcons(id);
     }
     return HAM_IGNORED;
+}
+
+// ---------------------------------------------------------------------------
+//  Tira tudo e entrega faca + secundaria + primaria com municao reserva cheia.
+//  prim/sec = indices nas tabelas acima (-1 = nao dar aquela arma).
+// ---------------------------------------------------------------------------
+giveWeapons(id, prim, sec)
+{
+    strip_user_weapons(id);
+    give_item(id, "weapon_knife");
+
+    if (sec >= 0) {
+        give_item(id, SEC_NAME[sec]);
+        cs_set_user_bpammo(id, SEC_CSW[sec], SEC_BP[sec]);
+    }
+    if (prim >= 0) {
+        give_item(id, PRIM_NAME[prim]);
+        cs_set_user_bpammo(id, PRIM_CSW[prim], PRIM_BP[prim]);
+        engclient_cmd(id, PRIM_NAME[prim]); // empunha a primaria
+    }
 }
 
 // ---------------------------------------------------------------------------
