@@ -94,6 +94,7 @@ public plugin_init()
 
     set_task(1.0, "taskSetup", 0, "", 0, "b", 1);
     set_task(1.0, "taskTick", 0, "", 0, "b");
+    set_task(1.0, "taskBalance", 0, "", 0, "b");
     set_task(9.0, "taskStatus", 0);
 }
 
@@ -651,6 +652,50 @@ writeResult(winner)
 }
 
 // ---------------------------------------------------------------------------
+//  Forca 5v5: o YaPB (yb_quota_mode fill, yb_quota 10) completa os 10 jogadores;
+//  aqui movemos bots do time maior para o menor ate a diferenca ser < 2.
+//  Humanos nunca sao movidos (o humano sempre fica no T).
+// ---------------------------------------------------------------------------
+public taskBalance()
+{
+    if (g_over) return;
+
+    new tT, tCT;
+    for (new id = 1; id <= get_maxplayers(); id++) {
+        if (!is_user_connected(id)) continue;
+        new CsTeams:t = cs_get_user_team(id);
+        if (t == CS_TEAM_T) tT++;
+        else if (t == CS_TEAM_CT) tCT++;
+    }
+    static lastTotal;
+    if (tT + tCT != lastTotal) {
+        lastTotal = tT + tCT;
+        log_amx("BALANCE: total=%d (T=%d CT=%d)", lastTotal, tT, tCT);
+    }
+    if (tT - tCT < 2 && tCT - tT < 2) return;
+
+    new CsTeams:from = (tT > tCT) ? CS_TEAM_T : CS_TEAM_CT;
+    new CsTeams:to   = (tT > tCT) ? CS_TEAM_CT : CS_TEAM_T;
+
+    // prefere um bot morto (nao interfere na partida); senao mata um vivo sem pontuar
+    new pick = 0;
+    for (new id = 1; id <= get_maxplayers(); id++) {
+        if (!is_user_connected(id) || !is_user_bot(id) || cs_get_user_team(id) != from)
+            continue;
+        if (!pick || !is_user_alive(id)) pick = id;
+        if (!is_user_alive(id)) break;
+    }
+    if (!pick) return;
+
+    if (is_user_alive(pick)) {
+        g_ignoreDeath[pick] = true;   // morte tecnica: sem ponto, respawn em 2s
+        user_kill(pick, 1);
+    }
+    cs_set_user_team(pick, to);
+    log_amx("BALANCE: bot %d movido para %s (T=%d CT=%d antes)", pick, to == CS_TEAM_T ? "T" : "CT", tT, tCT);
+}
+
+// ---------------------------------------------------------------------------
 //  Diagnostico: uma linha no log com a composicao dos times (para testes)
 // ---------------------------------------------------------------------------
 public taskStatus()
@@ -663,4 +708,9 @@ public taskStatus()
         else if (t == CS_TEAM_CT) { tCT++; if (is_user_bot(id)) bCT++; }
     }
     log_amx("STATUS jogadores: T=%d (bots=%d)  CT=%d (bots=%d)", tT, bT, tCT, bCT);
+    new qm[16]; get_cvar_string("yb_quota_mode", qm, charsmax(qm));
+    // o YaPB sempre reserva 1 vaga livre: com +maxplayers 10 so entram 8 bots (9 jogadores)
+    if (get_maxplayers() < 11)
+        log_amx("AVISO: use +maxplayers 11 para fechar 5v5 (YaPB reserva 1 vaga)");
+    log_amx("STATUS yapb: quota=%d mode=%s autovacate=%d maxplayers=%d", get_cvar_num("yb_quota"), qm, get_cvar_num("yb_autovacate"), get_maxplayers());
 }

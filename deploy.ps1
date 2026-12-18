@@ -34,8 +34,15 @@ foreach ($sma in Get-ChildItem (Join-Path $repo "plugins") -Filter *.sma) {
 # --- 2) Configs (arquivos inteiros nossos) ----------------------------------
 Copy-Item (Join-Path $repo "configs\amxmodx\plugins.ini") (Join-Path $cstrike "addons\amxmodx\configs\plugins.ini") -Force
 Copy-Item (Join-Path $repo "configs\metamod\plugins.ini") (Join-Path $cstrike "addons\metamod\plugins.ini") -Force
-$yapb = Join-Path $repo "configs\yapb\yapb.cfg"
-if (Test-Path $yapb) { Copy-Item $yapb (Join-Path $cstrike "addons\yapb\conf\yapb.cfg") -Force }
+# YaPB: só troca as linhas listadas em configs\yapb\overrides.cfg dentro do yapb.cfg
+$yapbCfg = Join-Path $cstrike "addons\yapb\conf\yapb.cfg"
+$text = Get-Content $yapbCfg -Raw
+foreach ($l in Get-Content (Join-Path $repo "configs\yapb\overrides.cfg")) {
+    if ($l -match '^(yb_\w+)\s+"(.*)"') {
+        $text = [regex]::Replace($text, "(?m)^$($Matches[1])\s+`".*`"", $l)
+    }
+}
+Set-Content $yapbCfg $text -NoNewline
 
 # --- 3) tdm\*.ini: só cria exemplos se ainda não existirem ------------------
 $tdm = Join-Path $cstrike "tdm"
