@@ -401,9 +401,14 @@ public hamSpawnPost(id)
                 engfunc(EngFunc_RemoveEntity, ent);
         }
 
-        // bots recebem faca + pistola e arma primaria sorteadas
+        // bots: armas sorteadas; humano: o loadout escolhido no launcher
         if (is_user_bot(id))
             giveWeapons(id, random(sizeof PRIM_NAME), random(sizeof SEC_NAME));
+        else {
+            new prim, sec;
+            readLoadout(prim, sec);
+            giveWeapons(id, prim, sec);
+        }
 
         // icones dos times no HUD (logo de cada equipe)
         if (!is_user_bot(id))
@@ -430,6 +435,32 @@ giveWeapons(id, prim, sec)
         cs_set_user_bpammo(id, PRIM_CSW[prim], PRIM_BP[prim]);
         engclient_cmd(id, PRIM_NAME[prim]); // empunha a primaria
     }
+}
+
+// tdm/loadout.ini (escrito pelo launcher): primary=ak47 / secondary=usp.
+// Lido a cada spawn; arma desconhecida ou arquivo ausente -> AK-47 + USP.
+readLoadout(&prim, &sec)
+{
+    prim = 0; sec = 0;
+    new f = fopen("tdm/loadout.ini", "rt");
+    if (!f) return;
+
+    new line[64], key[16], val[32], cls[40];
+    while (!feof(f)) {
+        fgets(f, line, charsmax(line));
+        trim(line);
+        strtok(line, key, charsmax(key), val, charsmax(val), '=');
+        trim(key); trim(val);
+        formatex(cls, charsmax(cls), "weapon_%s", val);
+        if (equali(key, "primary")) {
+            for (new i = 0; i < sizeof PRIM_NAME; i++)
+                if (equali(cls, PRIM_NAME[i])) prim = i;
+        } else if (equali(key, "secondary")) {
+            for (new i = 0; i < sizeof SEC_NAME; i++)
+                if (equali(cls, SEC_NAME[i])) sec = i;
+        }
+    }
+    fclose(f);
 }
 
 // ---------------------------------------------------------------------------
