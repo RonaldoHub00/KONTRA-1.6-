@@ -10,7 +10,7 @@ using System.Windows;
 
 public static class MatchRunner
 {
-    // Nivel dos bots da proxima partida (1 facil, 2 medio, 3 dificil); 0 = o padrao do yapb.cfg.
+    // Nivel dos bots da proxima partida = nivel do YaPB + 1 (1..5 -> bot_difficulty 0..4); 0 = o padrao do yapb.cfg.
     // Vale so para a proxima chamada de Play (a carreira define; a Partida Rapida nao).
     public static int BotLevel;
 
@@ -19,12 +19,17 @@ public static class MatchRunner
     {
         string tdm = Path.Combine(Data.Cstrike, "tdm");
         string resultPath = Path.Combine(tdm, "match_result.ini");
+        string idT = human.Id, idCT = enemy.Id;
         Directory.CreateDirectory(tdm);
+        // bots com os nicks do elenco: no T o humano ocupa uma vaga (4 nicks), no CT os 5
+        string rosterT = Roster(human, 4), rosterCT = Roster(enemy, 5);
         File.WriteAllText(Path.Combine(tdm, "match_config.ini"),
             "team_t=" + human.Name + "\r\nteam_ct=" + enemy.Name +
             "\r\nlogo_t=" + human.Id + "\r\nlogo_ct=" + enemy.Id +
             "\r\ntime_limit=240\r\novertime_time=30\r\nmap=" + map + "\r\n" +
-            (BotLevel > 0 ? "bot_difficulty=" + BotLevel + "\r\n" : ""));
+            (BotLevel >= 1 && BotLevel <= 5 ? "bot_difficulty=" + (BotLevel - 1) + "\r\n" : "") +
+            (rosterT != "" ? "roster_t=" + rosterT + "\r\n" : "") +
+            (rosterCT != "" ? "roster_ct=" + rosterCT + "\r\n" : ""));
         BotLevel = 0;
         if (File.Exists(resultPath)) File.Delete(resultPath);
 
@@ -50,7 +55,7 @@ public static class MatchRunner
             if (game != null) game.WaitForExit();
             // o cstrike.exe desta instalacao pode ser so um atualizador que abre o jogo de verdade
             if ((DateTime.Now - started).TotalSeconds < 15) WaitForGameProcesses();
-            var r = ReadResult(resultPath);
+            var r = ReadResult(resultPath, idT, idCT);
             win.Dispatcher.Invoke(new Action(() => {
                 win.WindowState = WindowState.Normal;
                 win.Activate();
@@ -87,17 +92,51 @@ public static class MatchRunner
             .GroupBy(p => p[0].Trim().ToLower()).ToDictionary(g => g.Key, g => g.Last()[1].Trim());
         Func<string, string> get = k => kv.ContainsKey(k) ? kv[k] : "";
         if (get("logo_t") != teamT || get("logo_ct") != teamCT || get("map") != map) return null;
-        var r = ReadResult(res);
+        var r = ReadResult(res, teamT, teamCT);
         if (r.Aborted) return null;
         File.Delete(res);
         return r;
     }
 
-    static MatchResult ReadResult(string path)
+    // "KSCERATO,yuurih,..." com nicks limpos (sem , " ; nem quebra de linha; ate 31 chars); "" se nao ha elenco
+    static string Roster(Team t, int max)
+    {
+        if (t == null || t.Players == null) return "";
+        return string.Join(",", t.Players.Take(max).Select(p => CleanNick(p.Nick)).Where(n => n != ""));
+    }
+
+    // shortcut: corta em 31 caracteres, nao bytes; nick nao-ASCII muito longo pode passar de 31 bytes no jogo
+    static string CleanNick(string n)
+    {
+        n = new string((n ?? "").Where(c => c != ',' && c != '"' && c != ';' && c >= ' ').ToArray()).Trim();
+        return n.Length > 31 ? n.Substring(0, 31).Trim() : n;
+    }
+
+    // Linhas "player=<nick>;<T|CT>;<kills>;<deaths>" do match_result.ini; lado T = teamT, CT = teamCT
+    public static List<PlayerStat> ParsePlayers(IEnumerable<string> lines, string teamT, string teamCT)
+    {
+        var list = new List<PlayerStat>();
+        foreach (var line in lines) {
+            var kv = line.Split(new[] { '=' }, 2);
+            if (kv.Length != 2 || kv[0].Trim().ToLower() != "player") continue;
+            var f = kv[1].Split(';');
+            if (f.Length != 4 || f[0].Trim() == "") continue;
+            string side = f[1].Trim().ToUpper();
+            if (side != "T" && side != "CT") continue;
+            int k, d;
+            int.TryParse(f[2].Trim(), out k);
+            int.TryParse(f[3].Trim(), out d);
+            list.Add(new PlayerStat { Nick = f[0].Trim(), Team = side == "T" ? teamT : teamCT, Kills = k, Deaths = d, Maps = 1 });
+        }
+        return list;
+    }
+
+    static MatchResult ReadResult(string path, string teamT, string teamCT)
     {
         if (!File.Exists(path)) return new MatchResult { Aborted = true };
+        var lines = File.ReadAllLines(path);
         var kv = new Dictionary<string, string>();
-        foreach (var line in File.ReadAllLines(path)) {
+        foreach (var line in lines) {
             var p = line.Split(new[] { '=' }, 2);
             if (p.Length == 2) kv[p[0].Trim().ToLower()] = p[1].Trim();
         }
@@ -107,7 +146,8 @@ public static class MatchRunner
         if (winner != "T" && winner != "CT") return new MatchResult { Aborted = true };
         return new MatchResult {
             Winner = winner, ScoreT = num("score_t"), ScoreCT = num("score_ct"),
-            Overtime = get("overtime") == "1", MvpName = get("mvp_name"), MvpKills = num("mvp_kills")
+            Overtime = get("overtime") == "1", MvpName = get("mvp_name"), MvpKills = num("mvp_kills"),
+            Players = ParsePlayers(lines, teamT, teamCT)
         };
     }
 }

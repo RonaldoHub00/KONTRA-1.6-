@@ -58,7 +58,15 @@ new g_teamLogo[2][32];             // id do logo (ex.: "furia")
 new g_logoIcon[2][48];             // nome do icone no hud.txt (ex.: "tdm_logo_furia")
 new g_msgVguiMenu;
 new g_resultMsg[160];
-new g_botLevel;                    // 0 = deixa o yapb.cfg decidir
+new g_botLevel = -1;               // yb_difficulty 0..4; -1 = deixa o yapb.cfg decidir
+
+// Elencos (roster_t/roster_ct do match_config.ini): nomes dos bots de cada lado
+#define ROSTER_MAX 5
+new g_roster[2][ROSTER_MAX][32];
+new g_rosterCount[2];
+new g_nick[33][32];                // nome do elenco dado ao bot ("" = nome do YaPB)
+new g_nickSide[33];                // lado (0 T, 1 CT) do nome em g_nick
+new g_origName[33][32];            // nome original do YaPB (volta se faltar nome no elenco)
 
 // Armas disponiveis (indice -> classname, id CSW, municao reserva maxima)
 new const PRIM_NAME[][] = { "weapon_ak47", "weapon_m4a1", "weapon_awp", "weapon_famas", "weapon_galil",
@@ -122,6 +130,8 @@ public plugin_init()
 //    logo_ct=id do logo do time CT (opcional; ex.: astralis)
 //    time_limit=segundos (opcional; padrao 240)
 //    overtime_time=segundos (opcional; padrao 30)
+//    bot_difficulty=0..4 (opcional; yb_difficulty; ausente = yapb.cfg)
+//    roster_t / roster_ct=nicks separados por virgula (opcional; nomes dos bots)
 // ---------------------------------------------------------------------------
 loadConfig()
 {
@@ -132,12 +142,15 @@ loadConfig()
     g_teamLogo[1][0] = EOS;
     g_matchTime = MATCH_TIME_DEFAULT;
     g_overtimeTime = OVERTIME_TIME_DEFAULT;
+    g_botLevel = -1;
+    g_rosterCount[0] = 0;
+    g_rosterCount[1] = 0;
 
     new f = fopen(CFG_FILE, "rt");
     if (!f) {
         log_amx("match_config.ini nao encontrado; usando nomes padrao");
     } else {
-        new line[160], key[32], val[64], pos;
+        new line[256], key[32], val[200], pos;
         while (!feof(f)) {
             fgets(f, line, charsmax(line));
             trim(line);
@@ -172,8 +185,11 @@ loadConfig()
                 if (t >= 5.0)
                     g_overtimeTime = t;
             } else if (equali(key, "bot_difficulty")) {
-                g_botLevel = str_to_num(val);   // 1 facil, 2 medio, 3 dificil (niveis do YaPB)
-            }
+                g_botLevel = str_to_num(val);   // 0 muito facil .. 4 muito dificil (niveis do YaPB)
+            } else if (equali(key, "roster_t"))
+                parseRoster(0, val);
+            else if (equali(key, "roster_ct"))
+                parseRoster(1, val);
         }
         fclose(f);
     }
@@ -185,8 +201,79 @@ loadConfig()
             formatex(g_logoIcon[side], charsmax(g_logoIcon[]), "tdm_logo_%s", g_teamLogo[side]);
     }
 
-    log_amx("config: T=%s (logo %s) x CT=%s (logo %s) tempo=%.0fs overtime=%.0fs",
-        g_teamName[0], g_teamLogo[0], g_teamName[1], g_teamLogo[1], g_matchTime, g_overtimeTime);
+    log_amx("config: T=%s (logo %s) x CT=%s (logo %s) tempo=%.0fs overtime=%.0fs elencos=%d/%d",
+        g_teamName[0], g_teamLogo[0], g_teamName[1], g_teamLogo[1], g_matchTime, g_overtimeTime,
+        g_rosterCount[0], g_rosterCount[1]);
+}
+
+// "A,B,C" -> g_roster[side]
+parseRoster(side, const val[])
+{
+    new rest[200], tmp[200], nick[32];
+    copy(rest, charsmax(rest), val);
+    g_rosterCount[side] = 0;
+    while (rest[0] != EOS && g_rosterCount[side] < ROSTER_MAX) {
+        strtok(rest, nick, charsmax(nick), tmp, charsmax(tmp), ',', 1);
+        copy(rest, charsmax(rest), tmp);
+        if (nick[0] != EOS)
+            copy(g_roster[side][g_rosterCount[side]++], charsmax(g_roster[][]), nick);
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  Nomes dos bots = nicks do elenco do lado deles (chamado a cada 1s pelo
+//  taskBalance, entao cobre spawn, troca de time e bots movidos).
+// ---------------------------------------------------------------------------
+assignBotNames()
+{
+    for (new id = 1; id <= get_maxplayers(); id++) {
+        if (!is_user_connected(id) || !is_user_bot(id)) continue;
+        new CsTeams:t = cs_get_user_team(id);
+        if (t != CS_TEAM_T && t != CS_TEAM_CT) continue;
+        new side = (t == CS_TEAM_T) ? 0 : 1;
+        if (g_nick[id][0] != EOS && g_nickSide[id] == side) continue;
+
+        if (g_origName[id][0] == EOS)
+            get_user_name(id, g_origName[id], charsmax(g_origName[]));
+        g_nick[id][0] = EOS;   // libera o nome antigo antes de procurar
+
+        for (new i = 0; i < g_rosterCount[side]; i++) {
+            if (nickInUse(side, g_roster[side][i])) continue;
+            copy(g_nick[id], charsmax(g_nick[]), g_roster[side][i]);
+            g_nickSide[id] = side;
+            break;
+        }
+        if (g_nick[id][0] != EOS) {
+            setBotName(id, g_nick[id]);
+            log_amx("BOT %s -> %s (%s)", g_origName[id], g_nick[id], side == 0 ? "T" : "CT");
+        } else if (g_rosterCount[side] > 0) {
+            setBotName(id, g_origName[id]);   // elenco cheio: volta ao nome do YaPB
+        }
+    }
+}
+
+// userinfo = placar/killfeed; netname = radio e logs do jogo (sem ClientUserInfoChanged, sem aviso no chat)
+setBotName(id, const name[])
+{
+    set_user_info(id, "name", name);
+    set_pev(id, pev_netname, name);
+}
+
+bool:nickInUse(side, const nick[])
+{
+    for (new id = 1; id <= get_maxplayers(); id++)
+        if (g_nick[id][0] != EOS && g_nickSide[id] == side && equal(g_nick[id], nick))
+            return true;
+    return false;
+}
+
+// nome mostrado do jogador (o do elenco, se o bot recebeu um)
+getNick(id, out[], len)
+{
+    if (g_nick[id][0] != EOS)
+        copy(out, len, g_nick[id]);
+    else
+        get_user_name(id, out, len);
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +331,7 @@ public taskSetup()
 // nivel dos bots sorteado pelo launcher (carreira); yb_difficulty vale tambem para bots ja criados
 applyBotLevel()
 {
-    if (g_botLevel < 1 || g_botLevel > 3 || get_cvar_num("yb_difficulty") == g_botLevel) return;
+    if (g_botLevel < 0 || g_botLevel > 4 || get_cvar_num("yb_difficulty") == g_botLevel) return;
     set_cvar_num("yb_difficulty", g_botLevel);
     log_amx("BOTS: nivel %d", g_botLevel);
 }
@@ -303,6 +390,8 @@ public client_disconnected(id)
     g_kills[id] = 0;
     g_deaths[id] = 0;
     g_ignoreDeath[id] = false;
+    g_nick[id][0] = EOS;
+    g_origName[id][0] = EOS;
     remove_task(id);
 }
 
@@ -386,8 +475,8 @@ public evDeath()
         g_score[idx] += pts;
 
         new kname[32], vname[32];
-        get_user_name(killer, kname, charsmax(kname));
-        get_user_name(victim, vname, charsmax(vname));
+        getNick(killer, kname, charsmax(kname));
+        getNick(victim, vname, charsmax(vname));
         log_amx("KILL killer=%s victim=%s streak=%d pts=%d mult=%d scoreT=%d scoreCT=%d",
             kname, vname, g_streak[killer], pts, g_mult[killer], g_score[0], g_score[1]);
     }
@@ -574,7 +663,7 @@ doTakeover(id)
     set_pev(id, pev_health, health);
 
     new bname[32], pname[32];
-    get_user_name(target, bname, charsmax(bname));
+    getNick(target, bname, charsmax(bname));
     get_user_name(id, pname, charsmax(pname));
     client_print(id, print_center, "Voce assumiu o bot %s!", bname);
     log_amx("TAKEOVER player=%s team=%d bot=%s bot_health=%.0f", pname, _:team, bname, health);
@@ -747,9 +836,20 @@ writeResult(winner)
     fprintf(f, "overtime_periods=%d^n", g_otPeriod);
     if (mvp > 0) {
         new name[32];
-        get_user_name(mvp, name, charsmax(name));
+        getNick(mvp, name, charsmax(name));
         fprintf(f, "mvp_name=%s^n", name);
         fprintf(f, "mvp_kills=%d^n", g_kills[mvp]);
+    }
+
+    // um jogador por linha: player=<nick>;<T|CT>;<kills>;<deaths>
+    for (new id = 1; id <= get_maxplayers(); id++) {
+        if (!is_user_connected(id)) continue;
+        new CsTeams:t = cs_get_user_team(id);
+        if (t != CS_TEAM_T && t != CS_TEAM_CT) continue;
+        new name[32];
+        getNick(id, name, charsmax(name));
+        replace_all(name, charsmax(name), ";", "");
+        fprintf(f, "player=%s;%s;%d;%d^n", name, t == CS_TEAM_T ? "T" : "CT", g_kills[id], g_deaths[id]);
     }
     fclose(f);
 }
@@ -775,6 +875,7 @@ public taskBalance()
         lastTotal = tT + tCT;
         log_amx("BALANCE: total=%d (T=%d CT=%d)", lastTotal, tT, tCT);
     }
+    assignBotNames();
     if (tT - tCT < 2 && tCT - tT < 2) return;
 
     new CsTeams:from = (tT > tCT) ? CS_TEAM_T : CS_TEAM_CT;
@@ -795,6 +896,7 @@ public taskBalance()
         user_kill(pick, 1);
     }
     cs_set_user_team(pick, to);
+    assignBotNames();   // nome do elenco do novo lado
     log_amx("BALANCE: bot %d movido para %s (T=%d CT=%d antes)", pick, to == CS_TEAM_T ? "T" : "CT", tT, tCT);
 }
 
