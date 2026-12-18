@@ -424,7 +424,7 @@ public msgStatusIcon(msgid, dest, id)
     if (arg1 == 1) {
         new icon[48];
         get_msg_arg_string(2, icon, charsmax(icon));
-        if (arg1 == 1 && !equal(icon, "tdm_logo_")) {
+        if (!equal(icon, "tdm_logo_", 9)) { // compara so o prefixo
             return PLUGIN_HANDLED;
         }
     }

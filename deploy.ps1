@@ -61,7 +61,11 @@ $lines = Get-Content $hud | Where-Object { $_ -notmatch '^tdm_logo_' }
 $keep = $entries | Where-Object {
     $_ -match '^(tdm_logo_\S+)' -and (Test-Path (Join-Path $cstrike "sprites\$($Matches[1]).spr"))
 }
-Set-Content $hud ($lines + $keep)
+# A 1a linha do hud.txt e o numero de sprites que o cliente le: se for menor que o
+# total, as ultimas entradas (logos 640 e radar) sao ignoradas. Ajusta para o total real.
+$body = @($lines | Select-Object -Skip 1) + @($keep)
+$count = @($body | Where-Object { $_ -match '^\w+\s+\d+\s+\w+' }).Count
+Set-Content $hud (@("$count") + $body)
 Write-Host "hud.txt: $(@($keep).Count) entradas de logo."
 
 Write-Host "Deploy concluído em $ModDir"
