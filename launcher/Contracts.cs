@@ -13,6 +13,26 @@ public class Team
     public string Name;      // nome mostrado ("FURIA")
     public string LogoPath;  // caminho do PNG colorido
     public int Rating;       // 1..100, editavel em teams.json
+    public string Country;   // pais do time, ISO 3166 alfa-2 ("BR"); "EU"/"WORLD" para times mistos
+    public List<Player> Players = new List<Player>(); // elenco (5), editavel em teams.json
+}
+
+public class Player
+{
+    public string Nick;      // "KSCERATO" (vira o nome do bot no jogo)
+    public string Name;      // "Kaike Cerato"
+    public string Country;   // ISO 3166 alfa-2 ("BR")
+    public double Skill;     // 0.80..1.40: base do rating nas partidas simuladas
+}
+
+// Estatistica de UM jogador em UM mapa (ou somada, nos perfis)
+public class PlayerStat
+{
+    public string Nick;
+    public string Team;      // Id do time
+    public int Kills, Deaths;
+    public int Maps;         // 1 num mapa; soma nos totais
+    public double Rating;    // estilo HLTV (formula em Career.cs); media nos totais
 }
 
 public class MapInfo
@@ -30,6 +50,7 @@ public class MatchResult
     public string MvpName;
     public int MvpKills;
     public bool Aborted;     // jogo fechado sem match_result.ini novo
+    public List<PlayerStat> Players = new List<PlayerStat>(); // do jogo real (MatchRunner ja poe o Id do time em Team)
 }
 
 // ---- Carreira (Career.cs implementa a logica; CareerUi.cs desenha) ----------
@@ -39,28 +60,36 @@ public class MapGame
     public string PickedBy;  // Id do time que escolheu, ou "decider"
     public int ScoreA, ScoreB;
     public string Winner;    // Id do time vencedor, null se nao jogado
+    public List<PlayerStat> Stats = new List<PlayerStat>(); // dos 10 jogadores (simulado ou real)
 }
 
 public class SeriesState
 {
     public string A, B;      // Ids dos times (A = meu time quando eu jogo)
     public int Bo;           // 1 ou 3
-    public string Stage;     // "swiss-1".."swiss-5", "r16", "qf", "sf", "final"
+    public string Stage;     // "swiss-1".."swiss-5", "r16", "qf", "sf", "third" (3o lugar), "final"
     public List<MapGame> Maps = new List<MapGame>();
     public string Winner;    // Id, null enquanto nao terminou
-    public int BotLevel;     // nivel dos bots sorteado para a serie: 0 = ainda nao, 1 facil, 2 medio, 3 dificil
+    // Nivel dos bots sorteado para a serie = nivel do YaPB + 1:
+    // 0 = ainda nao sorteado, 1 muito facil, 2 facil, 3 medio, 4 dificil, 5 muito dificil (YaPB 0..4)
+    public int BotLevel;
 }
 
 public class EventState
 {
-    public string Name;      // "Campeonato 3" / "Otan Major 1"
-    public bool IsMajor;     // Otan = 32 times, playoffs a partir das oitavas
+    public string Name;      // "IEM Katowice", "PGL Major Copenhagen"
+    public string Brand;     // "PGL", "IEM", "BLAST", "EWC", "THUNDERPICK", "RIVALS" ou "MAJOR" (icone do evento)
+    public int Tier;         // 1 = fraco (bots mais faceis) .. 3 = elite; Majors = 3
+    public bool IsMajor;     // Major = 32 times, playoffs a partir das oitavas
     public List<string> Teams = new List<string>();
     public List<SeriesState> Swiss = new List<SeriesState>();      // todas as partidas do suico, na ordem das rodadas
     public Dictionary<string, int[]> Record = new Dictionary<string, int[]>(); // Id -> {vitorias, derrotas}
-    public List<SeriesState> Playoffs = new List<SeriesState>();   // ordem: r16 (so major), qf, sf, final
+    public List<SeriesState> Playoffs = new List<SeriesState>();   // ordem: r16 (so major), qf, sf, third, final
     public string Champion;
     public bool MyEliminated;
+    public Dictionary<string, int> Placement = new Dictionary<string, int>(); // Id -> colocacao final (1 = campeao)
+    public string Mvp;                              // nick do MVP do evento
+    public List<string> Evps = new List<string>();  // nicks dos EVPs
 }
 
 public class CareerState
@@ -70,4 +99,6 @@ public class CareerState
     public int EventIndex;   // 0..13 na temporada (12 regulares + 2 majors)
     public List<EventState> Events = new List<EventState>();       // eventos da temporada atual
     public List<string> History = new List<string>();              // linhas de resumo
+    public string Slot;      // nome do save: kontra\saves\<Slot>.json (cada carreira tem o seu)
+    public Dictionary<string, double> RankPoints = new Dictionary<string, double>(); // ranking estilo HLTV da temporada, comeca zerado
 }
