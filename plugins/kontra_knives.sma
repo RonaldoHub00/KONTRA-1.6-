@@ -3,7 +3,7 @@
 //  tdm/knives.ini  : id=models/kontra/knives/<id>.mdl (gerado por tools\import-knives.ps1)
 //  tdm/loadout.ini : knife=<id> (escrito pelo launcher). Ausente/desconhecida/default
 //                    = faca original. Relido a cada spawn.
-//  Bots ganham uma faca sorteada (so aparece para quem assiste em primeira pessoa).
+//  So a faca escolhida e carregada: carregar todas (34+) derrubava o cliente ao conectar.
 // ============================================================================
 
 #include <amxmodx>
@@ -14,50 +14,39 @@
 #define VERSION "1.0.0"
 #define AUTHOR  "KONTRA"
 
-#define MAX_KNIVES 100   // bem abaixo do limite de 512 modelos do engine
-
-new g_id[MAX_KNIVES + 1][48];
-new g_mdl[MAX_KNIVES + 1][96];
-new g_count;
-new g_choice[33];   // indice da faca de cada jogador; -1 = original
+new g_id[96];       // faca escolhida no launcher ("" = original)
+new g_mdl[96];      // modelo dela, ja carregado
+new bool:g_use[33]; // jogador usa a faca escolhida?
 
 public plugin_precache()
 {
-    new want[48];
+    new want[96];
     readChoice(want, charsmax(want));
+    if (!want[0]) return;
 
     new f = fopen("tdm/knives.ini", "rt");
     if (!f) return;
 
-    new line[160], key[48], val[96], total;
+    new line[200], key[96], val[96];
     while (!feof(f)) {
         fgets(f, line, charsmax(line));
         trim(line);
-        if (!line[0] || line[0] == ';') continue;
         strtok(line, key, charsmax(key), val, charsmax(val), '=');
         trim(key); trim(val);
         // modelo ausente no precache derruba o servidor
-        if (!key[0] || !file_exists(val)) continue;
-
-        total++;
-        // passou do limite: so entra a faca escolhida (vaga extra)
-        if (g_count >= MAX_KNIVES && (g_count > MAX_KNIVES || !equali(key, want))) continue;
-
-        copy(g_id[g_count], charsmax(g_id[]), key);
-        copy(g_mdl[g_count], charsmax(g_mdl[]), val);
-        precache_model(val);
-        g_count++;
+        if (equali(key, want) && file_exists(val)) {
+            copy(g_id, charsmax(g_id), key);
+            copy(g_mdl, charsmax(g_mdl), val);
+            precache_model(g_mdl);
+            break;
+        }
     }
     fclose(f);
-
-    if (total > g_count)
-        log_amx("%d facas no catalogo, so %d carregadas (limite %d)", total, g_count, MAX_KNIVES);
 }
 
 public plugin_init()
 {
     register_plugin(PLUGIN, VERSION, AUTHOR);
-    arrayset(g_choice, -1, sizeof g_choice);
     RegisterHam(Ham_Spawn, "player", "hamSpawnPost", 1);
     RegisterHam(Ham_Item_Deploy, "weapon_knife", "hamKnifeDeployPost", 1);
 }
@@ -66,15 +55,8 @@ public hamSpawnPost(id)
 {
     if (!is_user_alive(id)) return HAM_IGNORED;
 
-    if (is_user_bot(id))
-        g_choice[id] = g_count ? random(g_count) : -1;
-    else {
-        new want[48];
-        readChoice(want, charsmax(want));
-        g_choice[id] = -1;
-        for (new i = 0; i < g_count; i++)
-            if (equali(want, g_id[i])) g_choice[id] = i;
-    }
+    // so o humano; trocar a faca no launcher vale a partir da proxima partida (o modelo e carregado no inicio do mapa)
+    g_use[id] = !is_user_bot(id) && g_mdl[0] != EOS;
 
     // a faca pode ja estar na mao (deploy antes deste hook)
     if (get_user_weapon(id) == CSW_KNIFE)
@@ -92,8 +74,8 @@ public hamKnifeDeployPost(ent)
 
 applyKnife(id)
 {
-    if (g_choice[id] >= 0)
-        set_pev(id, pev_viewmodel2, g_mdl[g_choice[id]]);
+    if (g_use[id])
+        set_pev(id, pev_viewmodel2, g_mdl);
 }
 
 // knife=<id> de tdm/loadout.ini ("" se nao tiver)
@@ -103,7 +85,7 @@ readChoice(out[], len)
     new f = fopen("tdm/loadout.ini", "rt");
     if (!f) return;
 
-    new line[96], key[16], val[48];
+    new line[160], key[16], val[96];
     while (!feof(f)) {
         fgets(f, line, charsmax(line));
         trim(line);

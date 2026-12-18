@@ -20,6 +20,7 @@ if (-not (Test-Path $cstrike)) { throw "Pasta cstrike nao encontrada em $ModDir"
 $modelDir = Join-Path $cstrike "models\kontra\knives"
 $prevDir = Join-Path $ModDir "kontra\knives"
 New-Item -ItemType Directory -Force $modelDir, $prevDir, (Join-Path $cstrike "tdm") | Out-Null
+Get-ChildItem -LiteralPath $modelDir -Filter *.mdl | Remove-Item  # pasta so nossa: limpa modelos de importacoes antigas
 
 # pastas que nao dizem nada sobre a faca: o nome vem da pasta de cima
 $generic = '^(models|knife|knifes|knives|cstrike|with autoinspect|without autoinspect)$'
@@ -118,11 +119,14 @@ foreach ($zip in $zips) {
             if ($seen.ContainsKey($id)) { [void]$skipped.Add("$($zip.Name): repetida ($id ja veio de $($seen[$id]))"); continue }
             $seen[$id] = $zip.Name
 
-            Copy-Item -LiteralPath $m.FullName (Join-Path $modelDir "$id.mdl") -Force
+            # o engine so aceita caminhos de modelo com menos de 64 caracteres: arquivo curto e estavel (hash do id)
+            $md5 = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($id))
+            $file = 'k_' + ([BitConverter]::ToString($md5) -replace '-', '').Substring(0, 8).ToLower()
+            Copy-Item -LiteralPath $m.FullName (Join-Path $modelDir "$file.mdl") -Force
             $preview = ''
             if ($png) { Copy-Item -LiteralPath $png.FullName (Join-Path $prevDir "$id.png") -Force; $preview = "kontra\knives\$id.png" }
             else { [void]$skipped.Add("$($zip.Name): $id sem imagem de preview (instalada mesmo assim)") }
-            [void]$installed.Add([pscustomobject]@{ Id = $id; Name = $p.Name; Gloves = $p.Gloves; Model = "models/kontra/knives/$id.mdl"; Preview = $preview })
+            [void]$installed.Add([pscustomobject]@{ Id = $id; Name = $p.Name; Gloves = $p.Gloves; Model = "models/kontra/knives/$file.mdl"; Preview = $preview })
             $added++
         }
 
