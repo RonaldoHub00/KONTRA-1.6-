@@ -57,6 +57,7 @@ new g_teamName[2][32];             // [0] = T (esquerda), [1] = CT (direita)
 new g_teamLogo[2][32];             // id do logo (ex.: "furia")
 new g_logoIcon[2][48];             // nome do icone no hud.txt (ex.: "tdm_logo_furia")
 new g_msgVguiMenu;
+new g_resultMsg[160];
 
 // Armas disponiveis (indice -> classname, id CSW, municao reserva maxima)
 new const PRIM_NAME[][] = { "weapon_ak47", "weapon_m4a1", "weapon_awp", "weapon_famas", "weapon_galil",
@@ -642,7 +643,7 @@ public taskTick()
 
         new lineTime[96];
         if (g_over)
-            formatex(lineTime, charsmax(lineTime), "FIM DE PARTIDA");
+            formatex(lineTime, charsmax(lineTime), "FIM DE PARTIDA  -  %s", g_resultMsg);
         else if (g_otPeriod > 0) {
             if (g_otPeriod == 1)
                 formatex(lineTime, charsmax(lineTime), "PRORROGACAO  %02d:%02d", mins, secs);
@@ -693,10 +694,19 @@ public endMatch(winner)
         formatex(msg, charsmax(msg), "VITORIA DO %s!  %d x %d", g_teamName[1], g_score[1], g_score[0]);
 
     client_print(0, print_center, msg);
+    copy(g_resultMsg, charsmax(g_resultMsg), msg);  // o taskTick mostra no HUD ate o jogo fechar
     log_amx("FIM DE PARTIDA winner=%s team=%s scoreT=%d scoreCT=%d overtime_periods=%d",
         winner == 0 ? "T" : "CT", g_teamName[winner], g_score[0], g_score[1], g_otPeriod);
 
     writeResult(winner);
+
+    // mostra o resultado por ~8s e fecha o jogo para o launcher retomar
+    set_task(8.0, "taskQuit");
+}
+
+public taskQuit()
+{
+    server_cmd("quit");
 }
 
 writeResult(winner)
