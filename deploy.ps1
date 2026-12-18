@@ -33,7 +33,9 @@ foreach ($sma in Get-ChildItem (Join-Path $repo "plugins") -Filter *.sma) {
 
 # --- 1b) Launcher: compila launcher\Kontra.cs -> KONTRA.exe na raiz do MOD ---
 # Usa o csc.exe do .NET Framework 4 que ja vem no Windows (nada para instalar).
-& (Join-Path $repo "tools\build-launcher.ps1") -Out (Join-Path $ModDir "KONTRA.exe")
+# Se o KONTRA.exe estiver aberto o arquivo fica travado: avisa e segue com o resto do deploy.
+try { & (Join-Path $repo "tools\build-launcher.ps1") -Out (Join-Path $ModDir "KONTRA.exe") }
+catch { Write-Warning "Launcher não atualizado (feche o KONTRA.exe e rode de novo): $_" }
 
 # --- 2) Configs (arquivos inteiros nossos) ----------------------------------
 Copy-Item (Join-Path $repo "configs\amxmodx\plugins.ini") (Join-Path $cstrike "addons\amxmodx\configs\plugins.ini") -Force
