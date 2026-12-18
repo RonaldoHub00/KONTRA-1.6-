@@ -27,11 +27,11 @@ public class QuickMatchPage : Grid
         Children.Clear();
         Ui.Decorate(this, "PARTIDA RÁPIDA", "AMISTOSO 5 CONTRA 5  /  VOCÊ JOGA DE TERRORISTA");
 
-        var hMine = Ui.Text("", 28, Brushes.White);
-        var hEnemy = Ui.Text("", 28, Brushes.White);
-        Children.Add(Column(40, 440, hMine, TeamGrid("MEU TIME", hMine, () => mine, t => mine = t)));
-        Children.Add(Column(500, 440, hEnemy, TeamGrid("ADVERSÁRIO", hEnemy, () => enemy, t => enemy = t)));
-        Children.Add(Column(960, 280, Ui.Text("MAPA", 28, Brushes.White), MapList()));
+        var hMine = Ui.Text("", 24, Brushes.White);
+        var hEnemy = Ui.Text("", 24, Brushes.White);
+        Children.Add(Column(40, 450, 0, hMine, TeamGrid("MEU TIME", hMine, () => mine, t => mine = t)));
+        Children.Add(Column(506, 450, 1, hEnemy, TeamGrid("ADVERSÁRIO", hEnemy, () => enemy, t => enemy = t)));
+        Children.Add(Column(972, 268, 2, Ui.Text("MAPA", 24, Brushes.White), MapList()));
 
         warn.HorizontalAlignment = HorizontalAlignment.Left; warn.VerticalAlignment = VerticalAlignment.Bottom;
         warn.Margin = new Thickness(44, 0, 0, 36);
@@ -39,21 +39,26 @@ public class QuickMatchPage : Grid
         else if (Data.Maps.Count == 0) warn.Text = "Nenhum mapa com navegação de bots (addons\\yapb\\data\\graph).";
         Children.Add(warn);
 
-        var play = Ui.Button("JOGAR", 40, Play);
-        play.Width = 280; play.Padding = new Thickness(20, 4, 10, 4);
+        var play = Ui.Button("JOGAR", 36, Play);
+        play.Width = 268; play.Padding = new Thickness(20, 6, 20, 6);
         play.HorizontalAlignment = HorizontalAlignment.Right; play.VerticalAlignment = VerticalAlignment.Bottom;
         play.Margin = new Thickness(0, 0, 40, 26);
         Children.Add(play);
     }
 
-    static FrameworkElement Column(double x, double width, TextBlock h, UIElement body)
+    // Painel de vidro com cabecalho e lista rolavel
+    static FrameworkElement Column(double x, double width, int index, TextBlock h, UIElement body)
     {
-        var p = new DockPanel { Width = width, Height = 440, Margin = new Thickness(x, 160, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        h.Margin = new Thickness(2, 0, 0, 8);
+        var p = new DockPanel();
+        h.Margin = new Thickness(2, 0, 0, 10);
         DockPanel.SetDock(h, Dock.Top);
         p.Children.Add(h);
         p.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
-        return p;
+        var glass = Ui.Glass(p);
+        glass.Width = width; glass.Height = 440; glass.Margin = new Thickness(x, 156, 0, 0);
+        glass.HorizontalAlignment = HorizontalAlignment.Left; glass.VerticalAlignment = VerticalAlignment.Top;
+        Ui.AnimateIn(glass, index + 1);
+        return glass;
     }
 
     // Grade de logos; o selecionado fica claro com borda branca grossa e o nome vai no cabecalho
@@ -63,10 +68,11 @@ public class QuickMatchPage : Grid
         var wrap = new WrapPanel();
         var tiles = new List<KeyValuePair<Border, Team>>();
         foreach (var t in Data.Teams) {
-            var tile = Ui.Card(Ui.TeamLogo(t, 60), t == get());
-            tile.Width = 96; tile.Height = 80; tile.Margin = new Thickness(0, 0, 8, 8); tile.Padding = new Thickness(14, 6, 10, 6);
+            var tile = Ui.Card(Ui.TeamLogo(t, 58), t == get());
+            tile.Width = 92; tile.Height = 76; tile.Margin = new Thickness(0, 3, 8, 5); tile.Padding = new Thickness(16, 8, 16, 8);
             tile.ToolTip = t.Name + "  (rating " + t.Rating + ")";
-            tile.Cursor = System.Windows.Input.Cursors.Hand;
+            Ui.Hover(tile);
+            Ui.AnimateIn(tile, tiles.Count);
             var team = t;
             tile.MouseLeftButtonUp += (s, e) => {
                 set(team);
@@ -84,8 +90,10 @@ public class QuickMatchPage : Grid
         var list = new StackPanel();
         var cards = new List<KeyValuePair<Border, MapInfo>>();
         foreach (var m in Data.Maps) {
-            var c = Ui.Card(Ui.Text(m.Name, 24, Brushes.White), m == map);
-            c.Margin = new Thickness(0, 0, 8, 6); c.Cursor = System.Windows.Input.Cursors.Hand;
+            var c = Ui.Card(Ui.Text(m.Name, 22, Brushes.White), m == map);
+            c.Margin = new Thickness(0, 2, 6, 4); c.Padding = new Thickness(14, 6, 10, 6);
+            Ui.Hover(c);
+            Ui.AnimateIn(c, cards.Count);
             c.ToolTip = m.File;
             var pick = m;
             c.MouseLeftButtonUp += (s, e) => {
@@ -111,7 +119,7 @@ public class QuickMatchPage : Grid
         Children.Clear();
         Ui.Decorate(this, "RESULTADO", map.Name.ToUpper() + "  /  " + mine.Name.ToUpper() + " CONTRA " + enemy.Name.ToUpper());
 
-        var center = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 60, 0, 0) };
+        var center = new StackPanel();
         if (r.Aborted) {
             center.Children.Add(Centered(Ui.Text("PARTIDA CANCELADA", 72, Brushes.White)));
             center.Children.Add(Centered(Ui.Text("O jogo foi fechado antes do fim da partida.", 24, Ui.Gray(170))));
@@ -129,12 +137,22 @@ public class QuickMatchPage : Grid
             var w = Centered(Ui.Text(line, 44, won ? new SolidColorBrush(Color.FromRgb(140, 230, 140)) : new SolidColorBrush(Color.FromRgb(255, 130, 110))));
             w.Margin = new Thickness(0, 24, 0, 0);
             center.Children.Add(w);
-            if (!string.IsNullOrEmpty(r.MvpName))
-                center.Children.Add(Centered(Ui.Text("MVP: " + r.MvpName + "  /  " + r.MvpKills + " abates", 26, Ui.Gray(210))));
+            if (!string.IsNullOrEmpty(r.MvpName)) {
+                var mvp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+                var cup = Ui.Trophy(26, 1); cup.Margin = new Thickness(0, 0, 8, 0);
+                mvp.Children.Add(cup);
+                mvp.Children.Add(Ui.Text("MVP: " + r.MvpName + "  /  " + r.MvpKills + " abates", 26, Ui.Gray(210)));
+                center.Children.Add(Centered(mvp));
+            }
         }
-        Children.Add(center);
+        var panel = Ui.Glass(center);
+        panel.Padding = new Thickness(56, 30, 56, 34); panel.Margin = new Thickness(0, 70, 0, 0);
+        panel.HorizontalAlignment = HorizontalAlignment.Center; panel.VerticalAlignment = VerticalAlignment.Center;
+        Ui.AnimateIn(panel, 1);
+        Children.Add(panel);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 40, 26) };
+        Ui.AnimateIn(buttons, 3);
         var again = Ui.Button("JOGAR DE NOVO", 32, Play);
         again.Width = 260; again.Margin = new Thickness(0, 0, 12, 0);
         buttons.Children.Add(again);

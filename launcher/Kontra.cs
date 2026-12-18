@@ -10,7 +10,6 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
-using Rectangle = System.Windows.Shapes.Rectangle;
 
 class Weapon
 {
@@ -60,6 +59,13 @@ public class LoadoutPage : Grid
     readonly Image weaponImg = new Image();
     readonly TextBlock status = new TextBlock();
     readonly TextBlock tabPrim = new TextBlock(), tabSec = new TextBlock(), tabKnife = new TextBlock();
+    const double TabWidth = 150;
+    readonly TranslateTransform tabSlide = new TranslateTransform();
+    readonly Border tabIndicator = new Border {
+        Width = TabWidth, CornerRadius = new CornerRadius(16), HorizontalAlignment = HorizontalAlignment.Left,
+        Background = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), BorderBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
+        BorderThickness = new Thickness(1)
+    };
     readonly StackPanel cards = new StackPanel { Orientation = Orientation.Horizontal };
     readonly ScrollViewer scroller = new ScrollViewer();
 
@@ -104,33 +110,35 @@ public class LoadoutPage : Grid
         root.Children.Add(weaponImg);
 
         // Titulo
-        var title = new StackPanel { Margin = new Thickness(36, 28, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(new Rectangle { Width = 9, Height = 74, Fill = Brushes.White, Margin = new Thickness(0, 6, 14, 0) });
-        row.Children.Add(Ui.Text("LOADOUT", 88, Brushes.White));
-        title.Children.Add(row);
-        var sub = Ui.Text("GERENCIAR INVENTÁRIO", 20, new SolidColorBrush(Color.FromRgb(170, 170, 170)));
-        sub.FontStyle = FontStyles.Italic; sub.Margin = new Thickness(4, -6, 0, 0);
-        title.Children.Add(sub);
-        root.Children.Add(title);
+        root.Children.Add(Ui.Title("LOADOUT", "Gerenciar inventário"));
 
-        // Resumo do loadout
-        status.FontFamily = Ui.Font; status.FontSize = 22; status.Foreground = new SolidColorBrush(Color.FromRgb(225, 225, 225));
-        status.Margin = new Thickness(40, 0, 0, 168);
-        status.HorizontalAlignment = HorizontalAlignment.Left; status.VerticalAlignment = VerticalAlignment.Bottom;
-        root.Children.Add(status);
+        // Resumo do loadout numa pilula de vidro no canto de cima
+        status.FontFamily = Ui.Font; status.FontSize = 18; status.Foreground = new SolidColorBrush(Color.FromRgb(225, 225, 225));
+        var statusBox = Ui.Glass(status);
+        statusBox.Padding = new Thickness(16, 7, 16, 7); statusBox.CornerRadius = new CornerRadius(18);
+        statusBox.Margin = new Thickness(0, 40, 40, 0);
+        statusBox.HorizontalAlignment = HorizontalAlignment.Right; statusBox.VerticalAlignment = VerticalAlignment.Top;
+        Ui.AnimateIn(statusBox, 1);
+        root.Children.Add(statusBox);
 
-        // Barra de baixo: abas + cartoes
+        // Barra de baixo: abas (com indicador que desliza) + cartoes
         var bar = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 40, 26) };
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        var tabCells = new Grid();
+        tabCells.Children.Add(tabIndicator);
+        var cellRow = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var t in new[] { tabPrim, tabSec, tabKnife }) {
-            t.FontFamily = Ui.Font; t.Margin = new Thickness(0, 0, 18, 0); t.Cursor = Cursors.Hand;
-            t.VerticalAlignment = VerticalAlignment.Bottom;
-            tabs.Children.Add(t);
+            t.FontFamily = Ui.Font; t.FontSize = 19; t.Width = TabWidth; t.Padding = new Thickness(0, 6, 0, 6);
+            t.TextAlignment = TextAlignment.Center; t.Cursor = Cursors.Hand; t.Background = Brushes.Transparent;
+            cellRow.Children.Add(t);
         }
+        tabCells.Children.Add(cellRow);
+        var tabs = Ui.Glass(tabCells);
+        tabs.Padding = new Thickness(4); tabs.CornerRadius = new CornerRadius(20);
+        tabs.HorizontalAlignment = HorizontalAlignment.Left; tabs.Margin = new Thickness(0, 0, 0, 10);
         tabPrim.MouseLeftButtonUp += (s, e) => SetTab(0);
         tabSec.MouseLeftButtonUp += (s, e) => SetTab(1);
         tabKnife.MouseLeftButtonUp += (s, e) => SetTab(2);
+        tabIndicator.RenderTransform = tabSlide;
         bar.Children.Add(skinRow);
         bar.Children.Add(tabs);
 
@@ -163,7 +171,8 @@ public class LoadoutPage : Grid
         StyleTab(tabPrim, "Primária", t == 0);
         StyleTab(tabSec, "Secundária", t == 1);
         StyleTab(tabKnife, "Faca e luvas", t == 2);
-        BuildCards();
+        tabSlide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(t * TabWidth, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        BuildCards(true);
         BuildSkins();
         ShowWeapon(Current());
     }
@@ -175,7 +184,7 @@ public class LoadoutPage : Grid
         var w = Current();
         if (tab == 2 || !skins.ContainsKey(w.Id)) { skinRow.Visibility = Visibility.Collapsed; return; }
         skinRow.Visibility = Visibility.Visible;
-        var label = Ui.Text("SKIN", 18, new SolidColorBrush(Color.FromRgb(170, 170, 170)));
+        var label = Ui.Body(Ui.Spaced("SKIN"), 12, new SolidColorBrush(Color.FromRgb(170, 170, 170)));
         label.VerticalAlignment = VerticalAlignment.Center; label.Margin = new Thickness(0, 0, 12, 0);
         skinRow.Children.Add(label);
         string cur; chosenSkin.TryGetValue(w.Id, out cur);
@@ -184,13 +193,9 @@ public class LoadoutPage : Grid
         foreach (var sk in opts) {
             bool sel = (cur ?? "") == sk.Id;
             var txt = sk.Desc == "" ? sk.Name : sk.Name + "  ·  " + sk.Desc;
-            var chip = new Border {
-                Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0), Cursor = Cursors.Hand,
-                Background = new SolidColorBrush(sel ? Color.FromArgb(235, 48, 48, 48) : Color.FromArgb(200, 22, 22, 22)),
-                BorderBrush = sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(110, 110, 110)),
-                BorderThickness = new Thickness(sel ? 4 : 2, 0, 0, 0),
-                Child = Ui.Text(txt, 16, sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(200, 200, 200)))
-            };
+            var chip = Ui.Card(Ui.Text(txt, 16, sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(200, 200, 200))), sel);
+            chip.Padding = new Thickness(12, 4, 12, 4); chip.Margin = new Thickness(0, 0, 6, 0); chip.CornerRadius = new CornerRadius(14);
+            Ui.Hover(chip);
             var pick = sk;
             chip.MouseLeftButtonUp += (s, e) => {
                 if (pick.Id == "") chosenSkin.Remove(w.Id); else chosenSkin[w.Id] = pick.Id;
@@ -203,11 +208,11 @@ public class LoadoutPage : Grid
     static void StyleTab(TextBlock t, string name, bool active)
     {
         t.Text = name;
-        t.FontSize = active ? 26 : 18;
         t.Foreground = active ? Brushes.White : new SolidColorBrush(Color.FromRgb(150, 150, 150));
     }
 
-    void BuildCards()
+    // animate = entrada em cascata (so ao trocar de aba, nao a cada arma escolhida)
+    void BuildCards(bool animate)
     {
         cards.Children.Clear();
         var current = Current();
@@ -218,15 +223,12 @@ public class LoadoutPage : Grid
             var d = Ui.Text("\"" + w.Desc + "\"", 13, new SolidColorBrush(Color.FromRgb(150, 150, 150)));
             d.FontFamily = new FontFamily("Segoe UI"); d.FontStyle = FontStyles.Italic; d.TextWrapping = TextWrapping.Wrap;
             panel.Children.Add(d);
-            var card = new Border {
-                Width = 215, Height = 92, Margin = new Thickness(0, 0, 10, 0), Padding = new Thickness(12, 8, 10, 8),
-                Background = new SolidColorBrush(sel ? Color.FromArgb(235, 48, 48, 48) : Color.FromArgb(215, 22, 22, 22)),
-                BorderBrush = sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(120, 120, 120)),
-                BorderThickness = new Thickness(sel ? 5 : 3, 0, 0, 0),
-                Child = panel, Cursor = Cursors.Hand
-            };
+            var card = Ui.Card(panel, sel);
+            card.Width = 215; card.Height = 92; card.Margin = new Thickness(0, 6, 10, 6); card.Padding = new Thickness(14, 9, 12, 8);
             var pick = w;
             card.MouseLeftButtonUp += (s, e) => Select(pick);
+            Ui.Hover(card);
+            if (animate) Ui.AnimateIn(card, cards.Children.Count);
             cards.Children.Add(card);
         }
     }
@@ -242,7 +244,7 @@ public class LoadoutPage : Grid
     {
         if (tab == 0) primary = w; else if (tab == 1) secondary = w; else knife = w;
         SaveIni();
-        BuildCards();
+        BuildCards(false);
         BuildSkins();
         ShowWeapon(w);
     }
