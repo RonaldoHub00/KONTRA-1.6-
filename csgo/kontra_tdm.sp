@@ -124,7 +124,25 @@ void LoadConfig()
         else if (StrEqual(kv[0], "bot_difficulty")) g_botLevel = StringToInt(kv[1]);
     }
     delete f;
-    LogMessage("config: T=%s x CT=%s tempo=%.0f bots=%d", g_teamName[0], g_teamName[1], g_matchTime, g_botLevel);
+    // id do time -> codigo do logo SVG (tools/logo2svg.py grava kontra/logos.ini)
+    for (int side = 0; side < 2; side++) LookupLogo(g_logo[side], sizeof(g_logo[]));
+    LogMessage("config: T=%s (%s) x CT=%s (%s) tempo=%.0f bots=%d", g_teamName[0], g_logo[0], g_teamName[1], g_logo[1], g_matchTime, g_botLevel);
+}
+
+void LookupLogo(char[] logo, int len)
+{
+    char id[32];
+    strcopy(id, sizeof(id), logo);
+    logo[0] = '\0';                     // sem SVG desse time: placar sem logo
+    if (!id[0]) return;
+    File f = OpenFile("kontra/logos.ini", "rt");
+    if (f == null) return;
+    char line[96], kv[2][48];
+    while (f.ReadLine(line, sizeof(line))) {
+        TrimString(line);
+        if (ExplodeString(line, "=", kv, 2, sizeof(kv[])) == 2 && StrEqual(kv[0], id)) { strcopy(logo, len, kv[1]); break; }
+    }
+    delete f;
 }
 
 void ResetStats(int i) { g_streak[i] = 0; g_kills[i] = 0; g_deaths[i] = 0; g_mult[i] = false; }

@@ -97,6 +97,11 @@ if ($csgo) {
         if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar kontra_tdm.sp" }
     }
     New-Item -ItemType Directory -Force (Join-Path $game "kontra") | Out-Null
+    # logos dos times em SVG para o placar (precisa do Python com Pillow)
+    $logos = (Get-Content (Join-Path $cstrike "..\kontra\settings.json") -Raw | ConvertFrom-Json).logos_path
+    if ($logos -and (Test-Path $logos) -and (Get-Command python -ErrorAction SilentlyContinue)) {
+        & python (Join-Path $repo "tools\logo2svg.py") $logos $game | Out-Host
+    }
     Write-Host "CS:GO: $csgo"
 } else {
     Write-Host "CS:GO legacy nao encontrado (csgo.exe): so o CS 1.6 foi atualizado."
