@@ -16,6 +16,12 @@ public static class Data
     public static List<Team> Teams = new List<Team>();
     public static List<MapInfo> Maps = new List<MapInfo>();
     public static string LogosPath;     // pasta dos PNGs (kontra\settings.json)
+    // CS:GO (versao legacy): settings.json "csgo_dir"; vazio = procura nas bibliotecas da Steam.
+    // "game": "cs16" forca o CS 1.6 mesmo com o CS:GO instalado.
+    public static string CsgoDir = "";
+    public static bool IsCsgo { get { return CsgoDir != "" && File.Exists(Path.Combine(CsgoDir, "csgo.exe")); } }
+    // onde ficam match_config/loadout/match_result que o plugin do jogo le e escreve
+    public static string MatchDir { get { return IsCsgo ? Path.Combine(CsgoDir, "csgo\\kontra") : Path.Combine(Cstrike, "tdm"); } }
     public static bool LogosFound;      // false = pasta nao existe
 
     public static string SavePath { get { return Path.Combine(KontraDir, "save.json"); } } // save antigo (so para migrar)
@@ -150,8 +156,17 @@ public static class Data
         } else {
             var s = ReadJson<Dictionary<string, object>>(path);
             if (s != null && s.ContainsKey("logos_path") && s["logos_path"] != null) LogosPath = s["logos_path"].ToString();
+            if (s != null && s.ContainsKey("csgo_dir") && s["csgo_dir"] != null) CsgoDir = s["csgo_dir"].ToString();
+            if (s != null && s.ContainsKey("game") && "cs16".Equals(s["game"])) { CsgoDir = ""; LogosFound = Directory.Exists(LogosPath); return; }
         }
         LogosFound = Directory.Exists(LogosPath);
+        if (CsgoDir == "") {
+            // CS:GO legacy tem csgo.exe na raiz (o CS2 nao tem), em qualquer biblioteca comum da Steam
+            foreach (var lib in new[] { @"E:\SteamLibrary", @"C:\Program Files (x86)\Steam", @"D:\SteamLibrary" }) {
+                string d = Path.Combine(lib, "steamapps\\common\\Counter-Strike Global Offensive");
+                if (File.Exists(Path.Combine(d, "csgo.exe"))) { CsgoDir = d; break; }
+            }
+        }
     }
 
     // ---- teams.json ---------------------------------------------------------
@@ -232,7 +247,7 @@ public static class Data
         string path = Path.Combine(KontraDir, "mapnames.json");
         bool exists = File.Exists(path);
         var names = exists ? ReadJson<Dictionary<string, string>>(path) : new Dictionary<string, string>();
-        string mapsDir = Path.Combine(Cstrike, "maps");
+        string mapsDir = IsCsgo ? Path.Combine(CsgoDir, "csgo\\maps") : Path.Combine(Cstrike, "maps");
         var files = Directory.Exists(mapsDir)
             ? Directory.GetFiles(mapsDir, "*.bsp").Select(f => Path.GetFileNameWithoutExtension(f).ToLowerInvariant()).OrderBy(f => f).ToList()
             : new List<string>();
@@ -251,8 +266,9 @@ public static class Data
             mapNames = names;
         }
 
+        // os bots precisam de navegacao: grafo do YaPB no 1.6, arquivo .nav no CS:GO
         string graphs = Path.Combine(Cstrike, "addons\\yapb\\data\\graph");
-        Maps = files.Where(f => File.Exists(Path.Combine(graphs, f + ".graph")))
+        Maps = files.Where(f => IsCsgo ? File.Exists(Path.Combine(mapsDir, f + ".nav")) : File.Exists(Path.Combine(graphs, f + ".graph")))
             .Select(f => new MapInfo { File = f, Name = MapName(f) })
             .OrderBy(m => m.Name).ToList();
     }

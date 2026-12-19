@@ -17,10 +17,13 @@ public static class MatchRunner
     // O humano sempre joga no lado T
     public static void Play(Team human, Team enemy, string map, Action<MatchResult> done)
     {
-        string tdm = Path.Combine(Data.Cstrike, "tdm");
+        string tdm = Data.MatchDir;
         string resultPath = Path.Combine(tdm, "match_result.ini");
         string idT = human.Id, idCT = enemy.Id;
         Directory.CreateDirectory(tdm);
+        // no CS:GO o plugin le o loadout da pasta dele; a tela de Loadout grava no 1.6
+        string loadout = Path.Combine(Data.Cstrike, "tdm\\loadout.ini");
+        if (Data.IsCsgo && File.Exists(loadout)) File.Copy(loadout, Path.Combine(tdm, "loadout.ini"), true);
         // bots com os nicks do elenco: no T o humano ocupa uma vaga (4 nicks), no CT os 5
         string rosterT = Roster(human, 4), rosterCT = Roster(enemy, 5);
         File.WriteAllText(Path.Combine(tdm, "match_config.ini"),
@@ -35,15 +38,23 @@ public static class MatchRunner
 
         Process game;
         try {
-            // maxplayers 11: o plugin de bots deixa 1 vaga livre, entao 5x5 precisa de 11
-            game = Process.Start(new ProcessStartInfo {
-                FileName = Path.Combine(Data.ModDir, "cstrike.exe"),
-                WorkingDirectory = Data.ModDir,
-                Arguments = "-game cstrike -console +map " + map + " +maxplayers 11 +log on",
-                UseShellExecute = false
-            });
+            game = Data.IsCsgo
+                // CS:GO: -insecure (VAC desligado) e obrigatorio para o SourceMod; casual + plugin = TDM
+                ? Process.Start(new ProcessStartInfo {
+                    FileName = Path.Combine(Data.CsgoDir, "csgo.exe"),
+                    WorkingDirectory = Data.CsgoDir,
+                    Arguments = "-insecure -novid -console -nojoy +game_type 0 +game_mode 0 +maxplayers 10 +map " + map,
+                    UseShellExecute = false
+                })
+                // 1.6: maxplayers 11 porque o YaPB deixa 1 vaga livre, entao 5x5 precisa de 11
+                : Process.Start(new ProcessStartInfo {
+                    FileName = Path.Combine(Data.ModDir, "cstrike.exe"),
+                    WorkingDirectory = Data.ModDir,
+                    Arguments = "-game cstrike -console +map " + map + " +maxplayers 11 +log on",
+                    UseShellExecute = false
+                });
         } catch (Exception e) {
-            MessageBox.Show("Não consegui abrir o cstrike.exe:\n" + e.Message, "KONTRA 1.6");
+            MessageBox.Show("Não consegui abrir o jogo:\n" + e.Message, "KONTRA 1.6");
             done(new MatchResult { Aborted = true });
             return;
         }
@@ -70,7 +81,7 @@ public static class MatchRunner
         var deadline = DateTime.Now.AddSeconds(20);
         bool seen = false;
         while (true) {
-            var procs = Process.GetProcessesByName("cstrike").Concat(Process.GetProcessesByName("hl")).ToList();
+            var procs = Process.GetProcessesByName("cstrike").Concat(Process.GetProcessesByName("hl")).Concat(Process.GetProcessesByName("csgo")).ToList();
             if (procs.Count > 0) {
                 seen = true;
                 foreach (var p in procs) { try { p.WaitForExit(); } catch { } }
@@ -85,7 +96,7 @@ public static class MatchRunner
     // So vale se o match_config.ini for desta partida (mesmos times e mapa); o arquivo e consumido.
     public static MatchResult TakePendingResult(string teamT, string teamCT, string map)
     {
-        string tdm = Path.Combine(Data.Cstrike, "tdm");
+        string tdm = Data.MatchDir;
         string cfg = Path.Combine(tdm, "match_config.ini"), res = Path.Combine(tdm, "match_result.ini");
         if (!File.Exists(cfg) || !File.Exists(res)) return null;
         var kv = File.ReadAllLines(cfg).Select(l => l.Split(new[] { '=' }, 2)).Where(p => p.Length == 2)

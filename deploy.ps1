@@ -74,4 +74,32 @@ $count = @($body | Where-Object { $_ -match '^\w+\s+\d+\s+\w+' }).Count
 Set-Content $hud (@("$count") + $body)
 Write-Host "hud.txt: $(@($keep).Count) entradas de logo."
 
+# --- 5) CS:GO legacy (se instalado): Metamod + SourceMod + plugin kontra_tdm --
+$csgo = @("E:\SteamLibrary", "C:\Program Files (x86)\Steam", "D:\SteamLibrary") |
+    ForEach-Object { [IO.Path]::Combine($_, "steamapps\common\Counter-Strike Global Offensive") } |
+    Where-Object { [IO.File]::Exists([IO.Path]::Combine($_, "csgo.exe")) } | Select-Object -First 1
+if ($csgo) {
+    $game = Join-Path $csgo "csgo"
+    # pacotes oficiais da AlliedModders baixados em E:\Games\_cs_stack_downloads (nao vao para o repo)
+    $stack = "E:\Games\_cs_stack_downloads"
+    foreach ($pkg in "mmsource-1.11*-windows.zip", "sourcemod-1.11*-windows.zip") {
+        $zip = Get-ChildItem $stack -Filter $pkg | Sort-Object Name | Select-Object -Last 1
+        $marker = if ($pkg -like "mm*") { "addons\metamod.vdf" } else { "addons\sourcemod\bin" }
+        if ($zip -and -not (Test-Path (Join-Path $game $marker))) {
+            Write-Host "Instalando $($zip.Name) no CS:GO..."
+            Expand-Archive $zip.FullName -DestinationPath $game -Force
+        }
+    }
+    $sp = Join-Path $game "addons\sourcemod\scripting"
+    if (Test-Path (Join-Path $sp "spcomp.exe")) {
+        Copy-Item (Join-Path $repo "csgo\kontra_tdm.sp") $sp -Force
+        & (Join-Path $sp "spcomp.exe") (Join-Path $sp "kontra_tdm.sp") "-o$(Join-Path $game 'addons\sourcemod\plugins\kontra_tdm.smx')" | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar kontra_tdm.sp" }
+    }
+    New-Item -ItemType Directory -Force (Join-Path $game "kontra") | Out-Null
+    Write-Host "CS:GO: $csgo"
+} else {
+    Write-Host "CS:GO legacy nao encontrado (csgo.exe): so o CS 1.6 foi atualizado."
+}
+
 Write-Host "Deploy concluído em $ModDir"
