@@ -102,6 +102,25 @@ if ($csgo) {
     $core = Join-Path $game "addons\sourcemod\configs\core.cfg"
     if (Test-Path $core) { (Get-Content $core -Raw) -replace '"FollowCSGOServerGuidelines"\s+"yes"', '"FollowCSGOServerGuidelines"	"no"' | Set-Content $core -NoNewline }
     $sp = Join-Path $game "addons\sourcemod\scripting"
+    # com -insecure a Steam nao valida o SteamID: os plugins de skin (que pedem ID validado)
+    # nunca achavam a escolha do jogador. Recompila weapons/gloves aceitando o ID sem validar.
+    foreach ($plug in "weapons", "gloves") {
+        # bug do gloves com o compilador 1.11: "ct" nao cabe em char[2]
+        $menus = Join-Path $sp "gloves\menus.sp"
+        if ($plug -eq "gloves" -and (Test-Path $menus)) { (Get-Content $menus -Raw) -replace 'char teamName\[2\];', 'char teamName[3];' | Set-Content $menus -NoNewline }
+        $db = Join-Path $sp "$plug\database.sp"
+        if (Test-Path $db) {
+            $txt = Get-Content $db -Raw
+            $new = $txt -replace 'steamid, sizeof\(steamid\), true\)', 'steamid, sizeof(steamid), false)'
+            if ($new -ne $txt -or -not (Test-Path (Join-Path $game "addons\sourcemod\plugins\$plug.kontra"))) {
+                Set-Content $db $new -NoNewline
+                Push-Location $sp
+                try { & .\spcomp.exe "$plug.sp" "-o..\plugins\$plug.smx" | Out-Host } finally { Pop-Location }
+                if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar $plug.sp" }
+                Set-Content (Join-Path $game "addons\sourcemod\plugins\$plug.kontra") "recompilado pelo deploy do KONTRA"
+            }
+        }
+    }
     if (Test-Path (Join-Path $sp "spcomp.exe")) {
         Copy-Item (Join-Path $repo "csgo\kontra_tdm.sp") $sp -Force
         & (Join-Path $sp "spcomp.exe") (Join-Path $sp "kontra_tdm.sp") "-o$(Join-Path $game 'addons\sourcemod\plugins\kontra_tdm.smx')" | Out-Host

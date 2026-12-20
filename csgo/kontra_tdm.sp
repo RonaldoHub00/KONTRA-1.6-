@@ -271,7 +271,7 @@ public void OnClientPostAdminCheck(int client)
 {
     if (IsFakeClient(client)) return;
     char sid[32];
-    if (!GetClientAuthId(client, AuthId_Steam2, sid, sizeof(sid), true)) return;
+    if (!GetClientAuthId(client, AuthId_Steam2, sid, sizeof(sid), false)) return;   // -insecure: a Steam nao valida o ID
 
     char wset[2048], gset[256], line[128], kv[2][64], col[48];
     wset[0] = gset[0] = '\0';
