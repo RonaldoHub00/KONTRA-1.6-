@@ -23,11 +23,14 @@ public static class Data
     // onde ficam match_config/loadout/match_result que o plugin do jogo le e escreve
     public static string MatchDir { get { return IsCsgo ? Path.Combine(CsgoDir, "csgo\\kontra") : Path.Combine(Cstrike, "tdm"); } }
     public static bool LogosFound;      // false = pasta nao existe
+    public static string PlayersPath;   // fotos dos jogadores (settings.json "players_path"): subpastas por time + soltas na raiz
+    public static string HumanNick = "Voc\u00ea"; // nome do jogador humano no jogo (config.cfg)
 
     public static string SavePath { get { return Path.Combine(KontraDir, "save.json"); } } // save antigo (so para migrar)
     public static string SavesDir;      // kontra\saves: um <slot>.json por carreira
 
     const string DefaultLogos = "E:\\PACK DE EDIÇÃO CS\\TEAM LOGOS\\csgo_curated";
+    const string DefaultPlayers = "E:\\PACK DE EDIÇÃO CS\\Players";
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
     static Dictionary<string, string> mapNames = new Dictionary<string, string>();
     static readonly Dictionary<string, ImageSource> logoCache = new Dictionary<string, ImageSource>();
@@ -91,6 +94,21 @@ public static class Data
         { "wildcard", "US;JBa,,US,1.00;susp,,US,1.02;Sonic,,ZA,1.00;Peeping,,US,0.98;ESD,,US,0.95" },
     };
 
+    // AWPer principal de cada time (Role = "AWP" so em times sem nenhum Role no teams.json).
+    // Nick fora do elenco atual: o jogador de maior Skill vira o AWPer.
+    static readonly Dictionary<string, string> KnownAwpers = new Dictionary<string, string> {
+        { "team_vitality", "ZywOo" }, { "furia", "molodoy" }, { "1win", "ArtFr0st" }, { "aurora", "woxic" }, { "falcons", "m0NESY" },
+        { "team_spirit", "sh1ro" }, { "natus_vincere", "w0nderful" }, { "mouz", "torzsi" }, { "g2_esports", "r1nkle" },
+        { "the_mongolz", "910" }, { "parivision", "Jame" }, { "pain", "saffee" }, { "mibr", "nqz" }, { "astralis", "phzy" },
+        { "faze_clan", "Neityu" }, { "team_liquid", "NAF" }, { "flyquest", "aliStair" }, { "big", "JDC" }, { "monte", "mantuu" },
+        { "complexity", "hallzerk" }, { "evil_geniuses", "CeRq" }, { "gambit", "mou" }, { "ence", "allu" }, { "apeks", "Nawwk" },
+        { "9z", "max" }, { "3dmax", "Lucky" }, { "betboom", "d1Ledez" }, { "b8", "npl" }, { "eternal_fire", "MisteM" },
+        { "fnatic", "jambo" }, { "gamerlegion", "FL4MUS" }, { "heroic", "susp" }, { "legacy", "try" }, { "m80", "s1n" },
+        { "movistar_riders", "DeathZz" }, { "nemiga", "KaiR0N-" }, { "ninjas_in_pyjamas", "adamb" }, { "og", "Chucky" },
+        { "outsiders", "flamie" }, { "saw", "story" }, { "sprout", "zyphon" }, { "tyloo", "Jee" }, { "cloud9", "nafany" },
+        { "virtus_pro", "b1st" }, { "wildcard", "HexT" },
+    };
+
     static List<Player> ParseRoster(string roster, out string country)
     {
         string[] parts = roster.Split(';');
@@ -112,6 +130,7 @@ public static class Data
         SavesDir = Path.Combine(KontraDir, "saves");
         Directory.CreateDirectory(SavesDir);
         LoadSettings();
+        HumanNick = ReadHumanNick();
         LoadTeams();
         LoadMaps();
     }
@@ -151,11 +170,13 @@ public static class Data
     {
         string path = Path.Combine(KontraDir, "settings.json");
         LogosPath = DefaultLogos;
+        PlayersPath = DefaultPlayers;
         if (!File.Exists(path)) {
             File.WriteAllText(path, "{\r\n  \"logos_path\": " + Json.Serialize(DefaultLogos) + "\r\n}\r\n");
         } else {
             var s = ReadJson<Dictionary<string, object>>(path);
             if (s != null && s.ContainsKey("logos_path") && s["logos_path"] != null) LogosPath = s["logos_path"].ToString();
+            if (s != null && s.ContainsKey("players_path") && s["players_path"] != null) PlayersPath = s["players_path"].ToString();
             if (s != null && s.ContainsKey("csgo_dir") && s["csgo_dir"] != null) CsgoDir = s["csgo_dir"].ToString();
             if (s != null && s.ContainsKey("game") && "cs16".Equals(s["game"])) { CsgoDir = ""; LogosFound = Directory.Exists(LogosPath); return; }
         }
@@ -209,6 +230,15 @@ public static class Data
             if (string.IsNullOrEmpty(t.Country)) { t.Country = country; changed = true; }
             if (t.Players == null || t.Players.Count == 0) { t.Players = players; changed = true; }
         }
+        foreach (var t in list) {
+            if (t.Players == null || t.Players.Count == 0 || t.Players.Any(p => p != null && p.Role != null)) continue;
+            string awp;
+            KnownAwpers.TryGetValue(t.Id, out awp);
+            Player pick = t.Players.FirstOrDefault(p => p != null && string.Equals(p.Nick, awp, StringComparison.OrdinalIgnoreCase))
+                ?? t.Players.Where(p => p != null).OrderByDescending(p => p.Skill).FirstOrDefault();
+            foreach (var p in t.Players) if (p != null) p.Role = p == pick ? "AWP" : "";
+            changed = true;
+        }
         if (changed) {
             var sb = new StringBuilder("[\r\n");
             for (int i = 0; i < list.Count; i++) {
@@ -239,6 +269,166 @@ public static class Data
             }
         }
         Teams = list;
+    }
+
+    // ---- jogador humano ------------------------------------------------------
+    // CS:GO: csgo\cfg\config.cfg ou o config.cfg mais novo da Steam (userdata\*\730\local\cfg); 1.6: cstrike\config.cfg.
+    static string ReadHumanNick()
+    {
+        var files = new List<string>();
+        if (IsCsgo) {
+            files.Add(Path.Combine(CsgoDir, "csgo\\cfg\\config.cfg"));
+            string steam = null;
+            try { steam = Microsoft.Win32.Registry.GetValue("HKEY_CURRENT_USER\\Software\\Valve\\Steam", "SteamPath", null) as string; } catch { }
+            foreach (var root in new[] { steam, @"C:\Program Files (x86)\Steam" }) {
+                string ud = root == null ? null : Path.Combine(root.Replace('/', '\\'), "userdata");
+                if (ud == null || !Directory.Exists(ud)) continue;
+                files.AddRange(Directory.GetDirectories(ud).Select(d => Path.Combine(d, "730\\local\\cfg\\config.cfg"))
+                    .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc));
+                break;
+            }
+        } else files.Add(Path.Combine(Cstrike, "config.cfg"));
+        foreach (var f in files) {
+            try {
+                if (!File.Exists(f)) continue;
+                var m = Regex.Match(File.ReadAllText(f), "^\\s*name\\s+\"([^\"]+)\"", RegexOptions.Multiline);
+                if (m.Success && m.Groups[1].Value.Trim() != "") return m.Groups[1].Value.Trim();
+            } catch { }
+        }
+        return "Voc\u00ea";
+    }
+
+    // ---- fotos dos jogadores -------------------------------------------------
+    static readonly Dictionary<string, ImageSource> photoCache = new Dictionary<string, ImageSource>();
+    static string photoIndexRoot;
+    static Dictionary<string, string[]> photoFolders; // nome normalizado da pasta -> imagens
+    static string[] photoRoot;                        // imagens soltas na raiz
+    static readonly Dictionary<string, string> FolderAlias = new Dictionary<string, string> {
+        { "natusvincere", "navi" }, { "teamvitality", "vitality" }, { "teamspirit", "spirit" }, { "teamliquid", "liquid" },
+        { "fazeclan", "faze" }, { "g2esports", "g2" },
+    };
+
+    // "huNter-" -> "hunter", "THE MONGOLZ" -> "themongolz"
+    static string Norm(string s)
+    {
+        return new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+    }
+
+    static string[] Images(string dir)
+    {
+        return Directory.GetFiles(dir).Where(f => Regex.IsMatch(f, "\\.(jpe?g|png|bmp|webp)$", RegexOptions.IgnoreCase)).OrderBy(f => f).ToArray();
+    }
+
+    public static ImageSource PlayerPhoto(string teamId, string nick)
+    {
+        if (string.IsNullOrEmpty(nick) || string.IsNullOrEmpty(PlayersPath) || !Directory.Exists(PlayersPath)) return null;
+        string key = teamId + "|" + nick;
+        ImageSource img;
+        if (photoCache.TryGetValue(key, out img)) return img;
+        if (photoIndexRoot != PlayersPath) {
+            photoFolders = new Dictionary<string, string[]>();
+            foreach (var d in Directory.GetDirectories(PlayersPath)) photoFolders[Norm(Path.GetFileName(d))] = Images(d);
+            photoRoot = Images(PlayersPath);
+            photoIndexRoot = PlayersPath;
+        }
+        var t = Find(teamId);
+        string folder = TeamFolder(teamId, t == null ? null : t.Name, photoFolders.Keys);
+        string[] own = folder == null ? new string[0] : photoFolders[folder];
+        var others = photoFolders.Where(kv => kv.Key != folder).SelectMany(kv => kv.Value);
+        string file = BestPhoto(nick, own, photoRoot, others);
+        img = null;
+        if (file != null) {
+            try {
+                var b = new BitmapImage();
+                b.BeginInit();
+                b.UriSource = new Uri(file);
+                b.CacheOption = BitmapCacheOption.OnLoad;
+                b.DecodePixelWidth = 160;
+                b.EndInit();
+                b.Freeze();
+                img = b;
+            } catch { img = null; }
+        }
+        photoCache[key] = img;
+        return img;
+    }
+
+    // Pasta do time: Id ou Name normalizados (com apelidos: natus_vincere -> navi, ...)
+    static string TeamFolder(string teamId, string teamName, IEnumerable<string> folders)
+    {
+        var set = new HashSet<string>(folders);
+        foreach (var raw in new[] { teamId, teamName }) {
+            string n = Norm(raw), a;
+            if (n == "") continue;
+            if (FolderAlias.TryGetValue(n, out a) && set.Contains(a)) return a;
+            if (set.Contains(n)) return n;
+        }
+        return null;
+    }
+
+    // Melhor arquivo para o nick: exato > duplicata ("molodoy 2") > erro de digitacao (so na pasta do time e na raiz).
+    static string BestPhoto(string nick, IEnumerable<string> own, IEnumerable<string> root, IEnumerable<string> others)
+    {
+        string n = Norm(nick);
+        if (n == "") return null;
+        int allowed = n.Length <= 4 ? 1 : 2;
+        string best = null;
+        int bestScore = int.MaxValue;
+        var groups = new[] { own, root, others };
+        for (int g = 0; g < groups.Length; g++) {
+            foreach (var f in groups[g]) {
+                string name = Path.GetFileNameWithoutExtension(f);
+                int score;
+                if (Norm(name) == n) score = 0;
+                else if (Norm(Regex.Replace(name, "\\s+\\d+$", "")) == n) score = 1;
+                else if (g < 2) {
+                    string b = Norm(Regex.Replace(name, "\\s+\\d+$", ""));
+                    int d = Distance(b, n);
+                    if (d > allowed && !(n.Length >= 4 && new string(b.OrderBy(ch => ch).ToArray()) == new string(n.OrderBy(ch => ch).ToArray()))) continue;
+                    d = Math.Min(d, allowed); // anagrama ("t1nR" para tN1R) conta como erro de digitacao
+                    score = 1 + d;
+                } else continue;
+                score = score * 3 + g; // empate: pasta do time > raiz > outras pastas
+                if (score < bestScore) { bestScore = score; best = f; }
+            }
+        }
+        return best;
+    }
+
+    static int Distance(string a, string b)
+    {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (int j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (int i = 1; i <= a.Length; i++)
+            for (int j = 1; j <= b.Length; j++)
+                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+        return d[a.Length, b.Length];
+    }
+
+    // Falhas do casamento de fotos (lista vazia = ok); usa nomes de arquivo ficticios, sem disco.
+    public static List<string> SelfTestPhotos()
+    {
+        var fails = new List<string>();
+        var folders = new[] { "furia", "navi", "vitality", "spirit", "themongolz", "1win", "g2", "pain", "liquid", "faze", "mibr" };
+        var teams = new[,] { { "furia", "FURIA", "furia" }, { "natus_vincere", "Natus Vincere", "navi" }, { "team_vitality", "Team Vitality", "vitality" },
+            { "team_spirit", "Team Spirit", "spirit" }, { "the_mongolz", "The MongolZ", "themongolz" }, { "1win", "1win", "1win" },
+            { "g2_esports", "G2 Esports", "g2" }, { "team_liquid", "Team Liquid", "liquid" }, { "faze_clan", "FaZe Clan", "faze" }, { "astralis", "Astralis", "" } };
+        for (int i = 0; i < teams.GetLength(0); i++) {
+            string got = TeamFolder(teams[i, 0], teams[i, 1], folders) ?? "";
+            if (got != teams[i, 2]) fails.Add("pasta de " + teams[i, 0] + ": " + got);
+        }
+        var furia = new[] { @"P\FURIA\t1nR.jpg", @"P\FURIA\Fallen.jpg", @"P\FURIA\KSCERATO.jpg", @"P\FURIA\molodoy 2.jpg", @"P\FURIA\molodoy.jpg", @"P\FURIA\yuriih.jpg" };
+        var root = new[] { @"P\Coldzera.jpg", @"P\Eletronic.jpg" };
+        var other = new[] { @"P\G2\hUnTer.jpg", @"P\NAVI\ALEKSIB 2.jpg", @"P\SPIRIT\Donk.jpg" };
+        var cases = new[,] { { "FalleN", @"P\FURIA\Fallen.jpg" }, { "yuurih", @"P\FURIA\yuriih.jpg" }, { "molodoy", @"P\FURIA\molodoy.jpg" },
+            { "KSCERATO", @"P\FURIA\KSCERATO.jpg" }, { "coldzera", @"P\Coldzera.jpg" }, { "huNter-", @"P\G2\hUnTer.jpg" },
+            { "Aleksib", @"P\NAVI\ALEKSIB 2.jpg" }, { "YEKINDAR", "" }, { "donkk", "" }, { "tN1R", @"P\FURIA\t1nR.jpg" } };
+        for (int i = 0; i < cases.GetLength(0); i++) {
+            string got = BestPhoto(cases[i, 0], furia, root, other) ?? "";
+            if (got != cases[i, 1]) fails.Add("foto de " + cases[i, 0] + ": " + got);
+        }
+        return fails;
     }
 
     // ---- mapas --------------------------------------------------------------

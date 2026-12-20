@@ -8,13 +8,35 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
+// Jogador a venda no mercado de transferencias (Career.Market).
+public class MarketEntry { public string Nick, Name, Country, Role, TeamId; public double Rating; public long Price; }
+
+// Perfil de um jogador (estatisticas da temporada + amistosos, titulos, MVPs, posicao no ranking).
+public class PlayerCareer
+{
+    public string Nick, Name, Country, Role, TeamId;
+    public int Maps, Kills, Deaths, Titles, Mvps, Evps, RankPosition; // RankPosition 0 = fora do top 20
+    public double Rating;
+    public List<string> Achievements = new List<string>();
+}
+
 public static class CareerEngine
 {
-    const int EventsPerSeason = 14;
+    public const long StartMoney = 250000;
     static Random rng = new Random();
 
-    // Calendario fixo da temporada (indices 6 e 13 = Majors, que trocam de nome a cada temporada).
+    // Calendario da temporada (null = Major, que troca de nome a cada temporada; o ultimo evento e Major).
+    // FACEIT/Gamers Club (Tier 0) so com a metade mais fraca dos times.
     static readonly string[][] Calendar = {
+        new[] { "IEM Katowice", "IEM" }, new[] { "FACEIT Open Cup", "FACEIT" }, new[] { "Thunderpick World Championship", "THUNDERPICK" },
+        new[] { "PGL Cluj-Napoca", "PGL" }, new[] { "BLAST Open Lisbon", "BLAST" }, new[] { "Gamers Club Liga S\u00e9rie A", "GAMERSCLUB" },
+        new[] { "BLAST Rivals Hong Kong", "RIVALS" }, new[] { "PGL Astana", "PGL" }, null,
+        new[] { "Esports World Cup", "EWC" }, new[] { "FACEIT Pro League Brasil", "FACEIT" }, new[] { "IEM Dallas", "IEM" },
+        new[] { "Thunderpick Open Malta", "THUNDERPICK" }, new[] { "BLAST Rivals Seville", "RIVALS" }, new[] { "Gamers Club Masters", "GAMERSCLUB" },
+        new[] { "PGL Bucharest", "PGL" }, new[] { "IEM Chengdu", "IEM" }, null,
+    };
+    // Calendario antigo de 14 eventos (indices 6 e 13 = Majors): so para migrar o save.json antigo.
+    static readonly string[][] OldCalendar = {
         new[] { "IEM Katowice", "IEM" }, new[] { "Thunderpick World Championship", "THUNDERPICK" },
         new[] { "PGL Cluj-Napoca", "PGL" }, new[] { "BLAST Open Lisbon", "BLAST" },
         new[] { "BLAST Rivals Hong Kong", "RIVALS" }, new[] { "PGL Astana", "PGL" }, null,
@@ -32,7 +54,10 @@ public static class CareerEngine
         c.MyTeam = myTeamId;
         c.Season = 1;
         c.Slot = UniqueSlot(Sanitize(slot)); // nunca sobrescreve outra carreira com o mesmo nome
-        FillSeason(c);
+        c.Money = StartMoney;
+        c.Ledger.Add("+" + Cash(StartMoney) + " \u00b7 verba inicial");
+        ApplyRosters(c); // elencos do teams.json (desfaz transferencias de outra carreira carregada antes)
+        FillSeason(c, Calendar);
         return c;
     }
 
@@ -67,7 +92,16 @@ public static class CareerEngine
         SeriesState real = Open(ev).Find(x => x.Stage == s.Stage && x.A == s.A && x.B == s.B);
         if (real == null) throw new InvalidOperationException("Serie nao encontrada ou ja jogada: " + s.A + " x " + s.B);
         if (real != s) real.Maps = s.Maps;
+        Score(real);
+        Apply(ev, real, c.MyTeam);
+        SimulateOpen(ev, c.MyTeam, real.Stage, true);
+        if (ev.Champion != null) SimulateOpen(ev, c.MyTeam, null, false); // final jogada: fecha a disputa de 3o
+        Close(c, ev, true);
+    }
 
+    // Vencedor da serie pelos mapas; estatistica estimada para mapa sem stats, Rating para quem veio com 0.
+    static void Score(SeriesState real)
+    {
         int need = real.Bo / 2 + 1, winsA = 0, winsB = 0;
         foreach (MapGame m in real.Maps)
         {
@@ -78,10 +112,6 @@ public static class CareerEngine
         }
         if (winsA != need && winsB != need) throw new InvalidOperationException("Serie incompleta: " + winsA + "-" + winsB);
         real.Winner = winsA == need ? real.A : real.B;
-        Apply(ev, real, c.MyTeam);
-        SimulateOpen(ev, c.MyTeam, real.Stage, true);
-        if (ev.Champion != null) SimulateOpen(ev, c.MyTeam, null, false); // final jogada: fecha a disputa de 3o
-        Close(c, ev, true);
     }
 
     public static bool EventFinished(CareerState c)
@@ -104,7 +134,7 @@ public static class CareerEngine
     public static bool NextEvent(CareerState c)
     {
         FinishEvent(c); // idempotente
-        if (c.EventIndex >= EventsPerSeason - 1) return false;
+        if (c.EventIndex >= c.Events.Count - 1) return false; // saves antigos tem 14 eventos, os novos 18
         c.EventIndex++;
         return true;
     }
@@ -113,7 +143,7 @@ public static class CareerEngine
     {
         c.Season++;
         c.RankPoints = new Dictionary<string, double>();
-        FillSeason(c);
+        FillSeason(c, Calendar);
     }
 
     public static string[] SeasonSummary(CareerState c)
@@ -164,9 +194,217 @@ public static class CareerEngine
         else { easy = 40; medium = 40; }
         int level = r < easy ? 2 : r < easy + medium ? 3 : 4;
         int tier = ev == null ? 2 : ev.Tier;
-        if (tier == 1) level--;
+        if (tier <= 1) level--; // Tier 0 (FACEIT/GC) tambem um nivel abaixo; minimo 1
         else if (tier >= 3) level++;
         return Math.Max(1, Math.Min(5, level));
+    }
+
+    // ---------------------------------------------------------------- dinheiro e premios
+
+    // Premio do meu time por colocacao: topo por peso do evento x fator da colocacao (arredondado em $1.000).
+    // Major $500.000 > EWC $400.000 > PGL/IEM/BLAST $250.000 > Thunderpick/Rivals $120.000 > FACEIT/GC $30.000.
+    public static long PrizeFor(EventState ev, int placement)
+    {
+        if (ev == null || placement <= 0) return 0;
+        long top = ev.IsMajor ? 500000 : ev.Tier >= 3 ? 400000 : ev.Tier == 2 ? 250000 : ev.Tier == 1 ? 120000 : 30000;
+        int n = ev.Teams == null || ev.Teams.Count == 0 ? (ev.IsMajor ? 32 : 16) : ev.Teams.Count;
+        double f = placement == 1 ? 1.0 : placement == 2 ? 0.5 : placement == 3 ? 0.25 : placement == 4 ? 0.2
+            : placement <= 8 ? 0.12 : placement <= n / 2 ? 0.06 : 0.02; // depois da metade = caiu no suico
+        return (long)Math.Round(top * f / 1000) * 1000;
+    }
+
+    static string Cash(long v)
+    {
+        return "$" + v.ToString("#,0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+    }
+
+    // ---------------------------------------------------------------- transferencias
+
+    static List<Team> baseOf;                          // Data.Teams de quando os elencos originais foram copiados
+    static Dictionary<string, List<Player>> baseRosters; // elencos do teams.json (Id -> jogadores)
+
+    // Elencos da carreira: times em c.Rosters usam esses nicks, os outros voltam ao teams.json. c null = so restaura.
+    public static void ApplyRosters(CareerState c)
+    {
+        if (baseOf != Data.Teams)
+        {
+            baseOf = Data.Teams;
+            baseRosters = new Dictionary<string, List<Player>>();
+            foreach (Team t in Data.Teams) baseRosters[t.Id] = (t.Players ?? new List<Player>()).ToList();
+        }
+        foreach (Team t in Data.Teams) { List<Player> b; if (baseRosters.TryGetValue(t.Id, out b)) t.Players = b.ToList(); }
+        if (c == null || c.Rosters == null) return;
+        foreach (KeyValuePair<string, List<string>> kv in c.Rosters)
+        {
+            Team t = Data.Find(kv.Key);
+            if (t == null || kv.Value == null) continue;
+            t.Players = kv.Value.Select(n => BasePlayer(kv.Key, n)).Where(p => p != null).ToList();
+        }
+    }
+
+    // Jogador original pelo nick: primeiro no elenco original do time, depois em qualquer time.
+    static Player BasePlayer(string teamId, string nick)
+    {
+        List<Player> own;
+        Player p = baseRosters.TryGetValue(teamId, out own) ? own.FirstOrDefault(x => x.Nick == nick) : null;
+        return p ?? baseRosters.Values.SelectMany(x => x).FirstOrDefault(x => x.Nick == nick);
+    }
+
+    // Todos os jogadores dos outros times, do mais caro ao mais barato.
+    // Preco: Skill x forca do time x rating da temporada (com 3+ mapas), arredondado em $5.000.
+    public static List<MarketEntry> Market(CareerState c)
+    {
+        Dictionary<string, PlayerStat> season = new Dictionary<string, PlayerStat>(StringComparer.OrdinalIgnoreCase);
+        foreach (PlayerStat p in ByNick(Totals(c.Events, null))) season[p.Nick] = p;
+        List<MarketEntry> list = new List<MarketEntry>();
+        foreach (Team t in Data.Teams)
+        {
+            if (t.Id == c.MyTeam || t.Players == null) continue;
+            foreach (Player p in t.Players)
+            {
+                PlayerStat st;
+                double r = season.TryGetValue(p.Nick, out st) && st.Maps >= 3 ? st.Rating : 1.0;
+                double v = (40000 + Math.Max(0, p.Skill - 0.8) * 600000) * (0.8 + t.Rating / 250.0) * Math.Max(0.6, Math.Min(1.6, r));
+                list.Add(new MarketEntry {
+                    Nick = p.Nick, Name = p.Name, Country = p.Country, Role = p.Role ?? "", TeamId = t.Id,
+                    Rating = st != null ? st.Rating : 0, Price = (long)Math.Round(v / 5000) * 5000
+                });
+            }
+        }
+        return list.OrderByDescending(e => e.Price).ThenBy(e => e.Nick).ToList();
+    }
+
+    // Compra nick e manda replaceNick (do meu elenco) para o time vendedor (troca). Falha sem gastar nada.
+    public static bool Buy(CareerState c, string nick, string replaceNick, out string message)
+    {
+        ApplyRosters(c);
+        Team mine = Data.Find(c.MyTeam);
+        MarketEntry e = Market(c).FirstOrDefault(x => string.Equals(x.Nick, nick, StringComparison.OrdinalIgnoreCase));
+        if (mine == null || e == null) { message = "Jogador n\u00e3o encontrado no mercado."; return false; }
+        Player leaving = mine.Players.FirstOrDefault(p => string.Equals(p.Nick, replaceNick, StringComparison.OrdinalIgnoreCase));
+        if (leaving == null) { message = "Escolha um jogador do seu elenco para sair no lugar de " + e.Nick + "."; return false; }
+        if (c.Money < e.Price)
+        {
+            message = "Dinheiro insuficiente: " + e.Nick + " custa " + Cash(e.Price) + " e voc\u00ea tem " + Cash(c.Money) + ".";
+            return false;
+        }
+        Team seller = Data.Find(e.TeamId);
+        if (c.Rosters == null) c.Rosters = new Dictionary<string, List<string>>();
+        c.Rosters[mine.Id] = mine.Players.Select(p => p == leaving ? e.Nick : p.Nick).ToList();
+        c.Rosters[seller.Id] = seller.Players.Select(p => p.Nick == e.Nick ? leaving.Nick : p.Nick).ToList();
+        ApplyRosters(c);
+        c.Money -= e.Price;
+        if (c.Ledger == null) c.Ledger = new List<string>();
+        c.Ledger.Add("-" + Cash(e.Price) + " \u00b7 contratou " + e.Nick + " (" + seller.Name + "), " + leaving.Nick + " foi para a " + seller.Name);
+        message = e.Nick + " contratado por " + Cash(e.Price) + ". " + leaving.Nick + " foi para a " + seller.Name + ".";
+        return true;
+    }
+
+    // ---------------------------------------------------------------- amistosos
+
+    // Chance de aceitar: ~70% entre times do mesmo nivel; cai 4 pontos por ponto de rating (e meia posicao
+    // no ranking) que o convidado esta acima; sobe um pouco se ele for mais fraco. Entre 5% e 95%.
+    public static double FriendlyChance(CareerState c, string teamId)
+    {
+        List<string> rank = Ranking(c).Select(kv => kv.Key).ToList();
+        double d = Rating(teamId) - Rating(c.MyTeam) + (rank.IndexOf(c.MyTeam) - rank.IndexOf(teamId)) * 0.5;
+        return Math.Max(0.05, Math.Min(0.95, 0.7 - 0.04 * Math.Max(0, d) + 0.01 * Math.Max(0, -d)));
+    }
+
+    // Convite: aceito = Bo1 (Stage "friendly", A = meu time) guardada em c.Friendlies; recusado = null.
+    public static SeriesState InviteFriendly(CareerState c, string teamId, out string message)
+    {
+        Team t = Data.Find(teamId);
+        if (t == null || teamId == c.MyTeam) { message = "Escolha outro time para o amistoso."; return null; }
+        double chance = FriendlyChance(c, teamId);
+        if (rng.NextDouble() >= chance)
+        {
+            string[] why = chance < 0.3
+                ? new[] { "prefere treinar contra times do mesmo n\u00edvel", "n\u00e3o tem interesse no amistoso agora" }
+                : new[] { "est\u00e1 com a agenda cheia", "vai descansar os titulares esta semana" };
+            message = t.Name + " recusou o convite: " + why[rng.Next(why.Length)] + ".";
+            return null;
+        }
+        SeriesState s = MakeSeries(c.MyTeam, teamId, 1, "friendly");
+        s.BotLevel = DrawBotLevel(null, "friendly");
+        if (c.Friendlies == null) c.Friendlies = new List<SeriesState>();
+        c.Friendlies.Add(s);
+        message = t.Name + " aceitou o amistoso! Melhor de 1.";
+        return s;
+    }
+
+    // Resultado do amistoso: conta nas estatisticas dos perfis, sem pontos de ranking nem premio.
+    public static void ReportFriendly(CareerState c, SeriesState s)
+    {
+        List<SeriesState> fr = c.Friendlies ?? new List<SeriesState>();
+        SeriesState real = fr.FirstOrDefault(x => x == s) ?? fr.FirstOrDefault(x => x.Winner == null && x.A == s.A && x.B == s.B);
+        if (real == null || real.Winner != null) throw new InvalidOperationException("Amistoso nao encontrado ou ja jogado: " + s.A + " x " + s.B);
+        if (real != s) real.Maps = s.Maps;
+        Score(real);
+    }
+
+    // ---------------------------------------------------------------- perfis e ranking de jogadores
+
+    // Junta as linhas do mesmo nick (jogador transferido); Team = time atual dele (ou onde mais jogou).
+    static List<PlayerStat> ByNick(IEnumerable<PlayerStat> tot)
+    {
+        return tot.GroupBy(p => p.Nick, StringComparer.OrdinalIgnoreCase).Select(g =>
+        {
+            int maps = g.Sum(p => p.Maps);
+            Team cur = Data.Teams.FirstOrDefault(t => t.Players != null && t.Players.Any(p => string.Equals(p.Nick, g.Key, StringComparison.OrdinalIgnoreCase)));
+            return new PlayerStat {
+                Nick = g.First().Nick, Team = cur != null ? cur.Id : g.OrderByDescending(p => p.Maps).First().Team,
+                Kills = g.Sum(p => p.Kills), Deaths = g.Sum(p => p.Deaths), Maps = maps,
+                Rating = Math.Round(g.Sum(p => p.Rating * p.Maps) / Math.Max(1, maps), 2)
+            };
+        }).OrderByDescending(p => p.Rating).ThenByDescending(p => p.Kills).ToList();
+    }
+
+    // Top 20 da temporada por rating (estilo HLTV), so quem jogou 40%+ dos mapas do mais ativo. Sem amistosos.
+    public static List<PlayerStat> PlayerRanking(CareerState c)
+    {
+        List<PlayerStat> all = ByNick(Totals(c.Events, null));
+        if (all.Count == 0) return all;
+        int min = Math.Max(1, (int)Math.Ceiling(all.Max(p => p.Maps) * 0.4));
+        return all.Where(p => p.Maps >= min).Take(20).ToList();
+    }
+
+    // Perfil: dados do elenco atual + numeros da temporada e amistosos. O humano (Data.HumanNick) e do meu time.
+    // null se o nick nao existe em nenhum time nem nas estatisticas.
+    public static PlayerCareer PlayerProfile(CareerState c, string nick)
+    {
+        Func<string, bool> same = n => string.Equals(n, nick, StringComparison.OrdinalIgnoreCase);
+        Player pl = null;
+        Team team = null;
+        foreach (Team t in Data.Teams)
+        {
+            pl = t.Players == null ? null : t.Players.FirstOrDefault(p => same(p.Nick));
+            if (pl != null) { team = t; break; }
+        }
+        bool human = same(Data.HumanNick);
+        List<SeriesState> series = c.Events.SelectMany(e => e.Swiss.Concat(e.Playoffs)).Concat(c.Friendlies ?? new List<SeriesState>()).ToList();
+        PlayerStat st = ByNick(TotalsOf(series, null)).FirstOrDefault(p => same(p.Nick));
+        if (pl == null && !human && st == null) return null;
+        Team mine = Data.Find(c.MyTeam);
+        PlayerCareer pc = new PlayerCareer();
+        pc.Nick = pl != null ? pl.Nick : st != null ? st.Nick : nick;
+        pc.Name = pl != null ? pl.Name : pc.Nick;
+        pc.Country = pl != null ? pl.Country : human && mine != null ? mine.Country : "";
+        pc.Role = pl != null ? (pl.Role ?? "") : "";
+        pc.TeamId = team != null ? team.Id : human ? c.MyTeam : st.Team;
+        if (st != null) { pc.Maps = st.Maps; pc.Kills = st.Kills; pc.Deaths = st.Deaths; pc.Rating = st.Rating; }
+        foreach (EventState ev in c.Events)
+        {
+            string tag = ev.Name + " (T" + c.Season + ")";
+            // titulo so se ele jogou pelo campeao naquele evento
+            if (ev.Champion != null && ev.Swiss.Concat(ev.Playoffs).SelectMany(s => s.Maps)
+                    .Any(m => m.Stats != null && m.Stats.Any(p => p != null && p.Team == ev.Champion && same(p.Nick))))
+            { pc.Titles++; pc.Achievements.Add("Campe\u00e3o " + tag); }
+            if (same(ev.Mvp)) { pc.Mvps++; pc.Achievements.Add("MVP " + tag); }
+            if (ev.Evps != null && ev.Evps.Any(same)) { pc.Evps++; pc.Achievements.Add("EVP " + tag); }
+        }
+        pc.RankPosition = PlayerRanking(c).FindIndex(p => same(p.Nick)) + 1;
+        return pc;
     }
 
     // ---------------------------------------------------------------- saves (um arquivo por carreira)
@@ -190,6 +428,15 @@ public static class CareerEngine
         if (c == null) return null;
         if (string.IsNullOrEmpty(c.Slot)) c.Slot = Sanitize(slot);
         if (c.RankPoints == null) c.RankPoints = new Dictionary<string, double>();
+        if (c.Ledger == null) c.Ledger = new List<string>();
+        if (c.Rosters == null) c.Rosters = new Dictionary<string, List<string>>();
+        if (c.Friendlies == null) c.Friendlies = new List<SeriesState>();
+        if (c.Money == 0 && c.Ledger.Count == 0) // save de antes do dinheiro
+        {
+            c.Money = StartMoney;
+            c.Ledger.Add("+" + Cash(StartMoney) + " \u00b7 verba inicial");
+        }
+        ApplyRosters(c);
         return c;
     }
 
@@ -248,7 +495,7 @@ public static class CareerEngine
             for (int i = 0; i < c.Events.Count; i++)
             {
                 EventState ev = c.Events[i];
-                if (ev.Brand == null) Brand(ev, c.Season, i); // "Campeonato N" / "Otan Major N" -> calendario novo
+                if (ev.Brand == null && i < OldCalendar.Length) Brand(ev, c.Season, i, OldCalendar); // "Campeonato N" / "Otan Major N" -> calendario
                 if (ev.Placement == null) ev.Placement = new Dictionary<string, int>();
                 if (ev.Evps == null) ev.Evps = new List<string>();
                 // nivel antigo: 1 facil, 2 medio, 3 dificil -> YaPB + 1
@@ -264,40 +511,56 @@ public static class CareerEngine
 
     // ---------------------------------------------------------------- temporada / evento
 
-    static void FillSeason(CareerState c)
+    static void FillSeason(CareerState c, string[][] cal)
     {
         c.EventIndex = 0;
         c.Events = new List<EventState>();
-        for (int i = 0; i < EventsPerSeason; i++)
+        for (int i = 0; i < cal.Length; i++)
         {
-            EventState ev = CreateEvent(i == 6 || i == 13, c.MyTeam);
-            Brand(ev, c.Season, i);
+            bool weak = cal[i] != null && TierOf(cal[i][1]) == 0;
+            EventState ev = CreateEvent(cal[i] == null, c.MyTeam, weak);
+            Brand(ev, c.Season, i, cal);
             c.Events.Add(ev);
         }
     }
 
-    static void Brand(EventState ev, int season, int i)
+    static void Brand(EventState ev, int season, int i, string[][] cal)
     {
-        if (i == 6 || i == 13)
+        if (cal[i] == null)
         {
-            ev.Name = Majors[(Math.Max(0, season - 1) * 2 + (i == 13 ? 1 : 0)) % Majors.Length];
+            int k = cal.Take(i).Count(x => x == null); // 0 = primeiro Major da temporada, 1 = segundo
+            ev.Name = Majors[(Math.Max(0, season - 1) * 2 + k) % Majors.Length];
             ev.Brand = "MAJOR";
         }
         else
         {
-            ev.Name = Calendar[i][0];
-            ev.Brand = Calendar[i][1];
+            ev.Name = cal[i][0];
+            ev.Brand = cal[i][1];
         }
-        ev.Tier = ev.Brand == "THUNDERPICK" || ev.Brand == "RIVALS" ? 1 : ev.Brand == "EWC" || ev.Brand == "MAJOR" ? 3 : 2;
+        ev.Tier = TierOf(ev.Brand);
     }
 
-    static EventState CreateEvent(bool isMajor, string me)
+    static int TierOf(string brand)
+    {
+        if (brand == "FACEIT" || brand == "GAMERSCLUB") return 0;
+        if (brand == "THUNDERPICK" || brand == "RIVALS") return 1;
+        return brand == "EWC" || brand == "MAJOR" ? 3 : 2;
+    }
+
+    // Metade mais fraca dos times (pelo rating), sem o meu: quem joga FACEIT/Gamers Club.
+    static List<Team> WeakHalf(string me)
+    {
+        return Data.Teams.Where(t => t.Id != me).OrderBy(t => t.Rating).ThenBy(t => t.Id)
+            .Take(Math.Max(15, Data.Teams.Count / 2)).ToList();
+    }
+
+    static EventState CreateEvent(bool isMajor, string me, bool weakOnly)
     {
         EventState ev = new EventState();
         ev.IsMajor = isMajor;
         ev.Teams.Add(me);
         // Sorteio ponderado pelo rating: os fortes aparecem mais, mas nao sempre.
-        List<Team> pool = Data.Teams.Where(t => t.Id != me).ToList();
+        List<Team> pool = weakOnly ? WeakHalf(me) : Data.Teams.Where(t => t.Id != me).ToList();
         int size = isMajor ? 32 : 16;
         while (ev.Teams.Count < size && pool.Count > 0)
         {
@@ -424,9 +687,17 @@ public static class CareerEngine
             c.RankPoints[kv.Key] = cur + p;
         }
         if (!history) return;
+        int place;
+        long prize = ev.Placement.TryGetValue(c.MyTeam, out place) ? PrizeFor(ev, place) : 0;
+        if (prize > 0)
+        {
+            if (c.Ledger == null) c.Ledger = new List<string>();
+            c.Money += prize;
+            c.Ledger.Add("+" + Cash(prize) + " \u00b7 " + ev.Name + " (" + MyResult(ev, c.MyTeam) + ")");
+        }
         c.History.Add("T" + c.Season + " " + ev.Name + ": campe\u00e3o " + TeamName(ev.Champion)
             + (ev.Mvp != null ? " | MVP: " + ev.Mvp : "") + " | meu time: " + MyResult(ev, c.MyTeam));
-        if (c.EventIndex == EventsPerSeason - 1 && ev == CurrentEvent(c)) c.History.Add("T" + c.Season + " " + RankLine(c));
+        if (c.EventIndex == c.Events.Count - 1 && ev == CurrentEvent(c)) c.History.Add("T" + c.Season + " " + RankLine(c));
     }
 
     // 1 campeao, 2 vice, 3/4 pela disputa de 3o, depois por fase de eliminacao (QF, R16) e por fim
@@ -450,10 +721,10 @@ public static class CareerEngine
     }
 
     // Pontos de ranking: base pelo peso do evento x fator da colocacao.
-    // Major 1000 > EWC 700 > PGL/IEM/BLAST 400 > Thunderpick/Rivals 200.
+    // Major 1000 > EWC 700 > PGL/IEM/BLAST 400 > Thunderpick/Rivals 200 > FACEIT/Gamers Club 60.
     static double Points(EventState ev, string team, int place)
     {
-        double basePts = ev.IsMajor ? 1000 : ev.Tier >= 3 ? 700 : ev.Tier == 2 ? 400 : 200;
+        double basePts = ev.IsMajor ? 1000 : ev.Tier >= 3 ? 700 : ev.Tier == 2 ? 400 : ev.Tier == 1 ? 200 : 60;
         int[] rec;
         double f;
         if (ev.Record.TryGetValue(team, out rec) && rec[1] >= 3) f = 0.02 * rec[0]; // caiu no suico
@@ -484,7 +755,12 @@ public static class CareerEngine
 
     static List<PlayerStat> Totals(IEnumerable<EventState> evs, string teamId)
     {
-        return evs.SelectMany(e => e.Swiss.Concat(e.Playoffs)).SelectMany(s => s.Maps)
+        return TotalsOf(evs.SelectMany(e => e.Swiss.Concat(e.Playoffs)), teamId);
+    }
+
+    static List<PlayerStat> TotalsOf(IEnumerable<SeriesState> series, string teamId)
+    {
+        return series.SelectMany(s => s.Maps)
             .SelectMany(m => m.Stats ?? new List<PlayerStat>())
             .Where(p => p != null && (teamId == null || p.Team == teamId))
             .GroupBy(p => p.Team + "|" + p.Nick)
@@ -701,13 +977,13 @@ public static class CareerEngine
         foreach (var exp in new[] { new { St = "swiss-1", P = new[] { 70, 25, 5 } }, new { St = "qf", P = new[] { 40, 40, 20 } },
                                     new { St = "third", P = new[] { 40, 40, 20 } }, new { St = "final", P = new[] { 0, 80, 20 } } })
         {
-            for (int tier = 1; tier <= 3; tier++)
+            for (int tier = 0; tier <= 3; tier++)
             {
                 EventState fake = new EventState();
                 fake.Tier = tier;
-                int shift = tier == 1 ? -1 : tier == 3 ? 1 : 0;
+                int shift = tier <= 1 ? -1 : tier == 3 ? 1 : 0;
                 double[] want = new double[6];
-                for (int b = 0; b < 3; b++) want[2 + b + shift] = exp.P[b]; // facil 2, medio 3, dificil 4
+                for (int b = 0; b < 3; b++) want[2 + b + shift] += exp.P[b]; // facil 2, medio 3, dificil 4
                 int[] n = new int[6];
                 for (int i = 0; i < 20000; i++) n[DrawBotLevel(fake, exp.St)]++;
                 for (int l = 0; l <= 5; l++)
@@ -772,11 +1048,22 @@ public static class CareerEngine
                             if (!SameJson(c, back)) fails.Add("save/load nao preserva o estado");
                         }
                     } while (NextEvent(c) && ++guard < 100);
-                    if (c.History.Count != EventsPerSeason + 1) fails.Add("History deveria ter 15 linhas: " + c.History.Count);
-                    if (!c.History[EventsPerSeason].Contains("Ranking HLTV: #")) fails.Add("History sem ranking final");
+                    int nev = c.Events.Count;
+                    if (c.History.Count != nev + 1) fails.Add("History deveria ter " + (nev + 1) + " linhas: " + c.History.Count);
+                    if (!c.History[nev].Contains("Ranking HLTV: #")) fails.Add("History sem ranking final");
                     string[] sum1 = SeasonSummary(c);
-                    if (sum1.Length != EventsPerSeason + 3) fails.Add("SeasonSummary tamanho");
-                    if (mode == 2 && !sum1[EventsPerSeason + 1].Contains("14")) fails.Add("SeasonSummary titulos");
+                    if (sum1.Length != nev + 3) fails.Add("SeasonSummary tamanho");
+                    if (mode == 2 && !sum1[nev + 1].Contains(nev.ToString())) fails.Add("SeasonSummary titulos");
+                    // premios: verba inicial + um premio por evento, pela minha colocacao
+                    long want = StartMoney + c.Events.Sum(e => PrizeFor(e, e.Placement[me]));
+                    if (c.Money != want || c.Ledger.Count != nev + 1 || c.Events.Any(e => PrizeFor(e, e.Placement[me]) <= 0)) fails.Add("premios: " + c.Money + " esperado " + want);
+                    if (mode == 2 && c.Money != StartMoney + c.Events.Sum(e => PrizeFor(e, 1))) fails.Add("premios do campeao");
+                    List<PlayerStat> prank = PlayerRanking(c);
+                    if (prank.Count == 0 || prank.Count > 20 || prank.Zip(prank.Skip(1), (x, y) => x.Rating >= y.Rating).Contains(false)) fails.Add("PlayerRanking");
+                    else if (PlayerProfile(c, prank[0].Nick).RankPosition != 1) fails.Add("PlayerProfile RankPosition");
+                    PlayerCareer prof = PlayerProfile(c, Data.Find(me).Players[0].Nick);
+                    if (prof == null || prof.TeamId != me || prof.Maps <= 0 || (mode == 2 && prof.Titles != nev) || (mode == 1 && prof.Titles != 0))
+                        fails.Add("PlayerProfile titulos/mapas");
                     List<KeyValuePair<string, double>> rank = Ranking(c);
                     if (rank.Count != Data.Teams.Count || rank.Zip(rank.Skip(1), (x, y) => x.Value >= y.Value).Contains(false)) fails.Add("Ranking ordem/tamanho");
                     if (mode == 2 && rank[0].Key != me) fails.Add("campeao de tudo deveria ser #1 no ranking");
@@ -785,16 +1072,20 @@ public static class CareerEngine
                     NewSeason(c);
                     if (c.Season != 2 || c.EventIndex != 0) fails.Add("NewSeason");
                     if (c.RankPoints.Count != 0 || Ranking(c).Any(kv => kv.Value != 0)) fails.Add("NewSeason deveria zerar o ranking");
-                    if (c.Events[6].Name == "PGL Major Copenhagen") fails.Add("Major deveria mudar de nome na temporada 2");
+                    if (c.Events[8].Name == "PGL Major Copenhagen") fails.Add("Major deveria mudar de nome na temporada 2");
                     CheckSeason(c, fails);
                 }
             }
             if (eliminations == 0) fails.Add("nenhuma eliminacao testada");
             if (thirdsPlayed == 0) fails.Add("nenhuma disputa de 3o jogada pelo meu time");
             TestSlots(fails);
+            TestMarket(fails);
+            TestFriendlies(fails);
+            fails.AddRange(Data.SelfTestPhotos());
+            if (PrizeFor(new EventState { IsMajor = true, Tier = 3 }, 1) != 500000) fails.Add("premio do Major");
         }
         catch (Exception e) { fails.Add("excecao: " + e); }
-        finally { rng = saved; }
+        finally { rng = saved; ApplyRosters(null); }
         foreach (string f in fails) Console.WriteLine("FALHA: " + f);
         return fails.Count;
     }
@@ -820,14 +1111,16 @@ public static class CareerEngine
 
             // save.json antigo: nomes velhos, sem Slot/Brand/Tier/Placement/Mvp/Evps/RankPoints, nivel 1..3
             rng = new Random(5);
-            CareerState old = NewCareer(team, "x");
+            CareerState old = new CareerState();
+            old.MyTeam = team;
+            FillSeason(old, OldCalendar);
             FinishEvent(old);
             old.Events[1].Swiss.Add(MakeSeries(team, old.Events[1].Teams[1], 1, "swiss-1"));
             old.Events[1].Swiss[0].BotLevel = 1;
             JavaScriptSerializer js = new JavaScriptSerializer();
             js.MaxJsonLength = int.MaxValue;
             Dictionary<string, object> raw = (Dictionary<string, object>)js.DeserializeObject(ToJson(old));
-            raw.Remove("Slot"); raw.Remove("RankPoints");
+            raw.Remove("Slot"); raw.Remove("RankPoints"); raw.Remove("Money"); raw.Remove("Ledger"); raw.Remove("Rosters"); raw.Remove("Friendlies");
             int idx = 0;
             foreach (Dictionary<string, object> ev in (object[])raw["Events"])
             {
@@ -842,7 +1135,7 @@ public static class CareerEngine
             CareerState m = Load("Carreira 1");
             if (m == null || m.Slot != "Carreira 1" || m.Events[6].Brand != "MAJOR" || m.Events[6].Tier != 3 || m.Events[0].Name != Calendar[0][0]
                 || m.Events[1].Tier != 1 || m.Events[0].Placement.Count != 16 || m.Events[0].Mvp == null || m.Events[1].Swiss[0].BotLevel != 2
-                || m.RankPoints.Values.Sum() <= 0)
+                || m.RankPoints.Values.Sum() <= 0 || m.Money != StartMoney || m.Ledger.Count != 1 || m.Events.Count != 14 || m.Rosters == null || m.Friendlies == null)
                 fails.Add("migracao: campos novos");
             if (ListSlots().Count != 1) fails.Add("migracao deveria acontecer uma vez so");
 
@@ -870,6 +1163,71 @@ public static class CareerEngine
         }
     }
 
+    // Mercado: compra sem dinheiro falha sem mudar nada; com dinheiro troca os elencos e desconta o preco.
+    static void TestMarket(List<string> fails)
+    {
+        rng = new Random(9);
+        string me = Data.Teams.OrderBy(t => t.Rating).First(t => t.Players.Count == 5).Id;
+        CareerState c = NewCareer(me, "mercado");
+        List<MarketEntry> m = Market(c);
+        if (m.Count == 0 || m.Any(e => e.TeamId == me || e.Price <= 0) || m.Zip(m.Skip(1), (x, y) => x.Price >= y.Price).Contains(false)) fails.Add("Market");
+        MarketEntry star = m[0];
+        string seller = star.TeamId, outNick = Data.Find(me).Players[0].Nick, msg;
+        c.Money = star.Price - 1;
+        if (Buy(c, star.Nick, outNick, out msg) || c.Money != star.Price - 1 || c.Rosters.Count != 0 || !msg.Contains("insuficiente")) fails.Add("Buy sem dinheiro");
+        c.Money = star.Price + 1000;
+        if (Buy(c, star.Nick, "ninguem", out msg) || c.Money != star.Price + 1000) fails.Add("Buy com jogador de saida invalido");
+        if (!Buy(c, star.Nick, outNick, out msg)) fails.Add("Buy falhou: " + msg);
+        Func<string, string, bool> has = (team, nick) => Data.Find(team).Players.Any(p => p.Nick == nick);
+        Func<bool> swapped = () => has(me, star.Nick) && !has(me, outNick) && has(seller, outNick) && !has(seller, star.Nick)
+            && Data.Find(me).Players.Count == 5;
+        if (c.Money != 1000 || !swapped() || !c.Ledger.Last().StartsWith("-")) fails.Add("Buy nao trocou elencos/dinheiro");
+        CareerState back = FromJson(ToJson(c));
+        NewCareer(me, "outra"); // outra carreira: elencos do teams.json
+        if (swapped() || !has(me, outNick)) fails.Add("ApplyRosters deveria restaurar o teams.json");
+        ApplyRosters(back);
+        if (!swapped()) fails.Add("ApplyRosters do save");
+        ApplyRosters(null);
+    }
+
+    // Amistosos: aceitar e recusar acontecem; resultado nao mexe em ranking nem dinheiro, mas conta no perfil.
+    static void TestFriendlies(List<string> fails)
+    {
+        rng = new Random(11);
+        List<Team> byRating = Data.Teams.OrderBy(t => t.Rating).ToList();
+        string me = byRating[0].Id, strong = byRating[byRating.Count - 1].Id;
+        CareerState c = NewCareer(me, "amistoso");
+        int acc = 0, refused = 0;
+        string msg;
+        for (int i = 0; i < 300; i++)
+        {
+            if (InviteFriendly(c, strong, out msg) != null) acc++;
+            else { refused++; if (string.IsNullOrEmpty(msg)) fails.Add("recusa sem mensagem"); }
+        }
+        if (acc == 0 || refused == 0 || acc > 60) fails.Add("amistoso com time forte: " + acc + " aceitos, " + refused + " recusados");
+        int same = 0;
+        CareerState d = NewCareer(strong, "x");
+        for (int i = 0; i < 300; i++) if (InviteFriendly(d, byRating[byRating.Count - 2].Id, out msg) != null) same++;
+        if (same < 150) fails.Add("amistoso entre times parecidos aceito so " + same + "/300");
+        c = NewCareer(me, "amistoso"); // recomeca com um amistoso so
+        for (int i = 0; i < 1000 && c.Friendlies.Count == 0; i++) InviteFriendly(c, strong, out msg);
+        if (InviteFriendly(c, me, out msg) != null) fails.Add("amistoso contra o proprio time");
+        if (c.Friendlies.Count != 1 || c.Friendlies.Any(s => s.Stage != "friendly" || s.A != me || s.Bo != 1 || s.BotLevel < 1)) fails.Add("Friendlies");
+        SeriesState f = c.Friendlies[0];
+        SimSeries(f, null);
+        f.Winner = null;
+        f.Maps[0].Stats.Add(new PlayerStat { Nick = Data.HumanNick, Team = me, Kills = 20, Deaths = 10, Maps = 1 });
+        SeriesState copy = new JavaScriptSerializer().Deserialize<SeriesState>(new JavaScriptSerializer().Serialize(f));
+        long money = c.Money;
+        ReportFriendly(c, copy);
+        if (c.Friendlies[0].Winner == null || c.Money != money || c.RankPoints.Values.Sum() != 0) fails.Add("ReportFriendly");
+        PlayerCareer h = PlayerProfile(c, Data.HumanNick);
+        if (h == null || h.TeamId != me || h.Maps != 1 || h.Kills != 20 || h.Rating <= 0) fails.Add("perfil do humano");
+        PlayerCareer p = PlayerProfile(c, Data.Find(me).Players[0].Nick);
+        if (p == null || p.Maps != 1 || p.RankPosition != 0) fails.Add("perfil com amistoso");
+        if (PlayerProfile(c, "nick que nao existe") != null) fails.Add("perfil inexistente");
+    }
+
     static bool SameTree(object a, object b)
     {
         IDictionary<string, object> da = a as IDictionary<string, object>, db = b as IDictionary<string, object>;
@@ -883,19 +1241,23 @@ public static class CareerEngine
 
     static void CheckSeason(CareerState c, List<string> fails)
     {
-        if (c.Events.Count != EventsPerSeason) fails.Add("temporada sem 14 eventos");
+        if (c.Events.Count != 18) fails.Add("temporada sem 18 eventos");
+        HashSet<string> weak = new HashSet<string>(WeakHalf(c.MyTeam).Select(t => t.Id));
         for (int i = 0; i < c.Events.Count; i++)
         {
             EventState ev = c.Events[i];
-            bool major = i == 6 || i == 13;
+            bool major = Calendar[i] == null;
+            if (ev.Tier == 0 && ev.Teams.Any(t => t != c.MyTeam && !weak.Contains(t))) fails.Add("evento " + i + " FACEIT/GC com time forte");
             if (ev.IsMajor != major || ev.Teams.Count != (major ? 32 : 16)) fails.Add("evento " + i + " tamanho/tipo errado");
             if (!ev.Teams.Contains(c.MyTeam) || ev.Teams.Distinct().Count() != ev.Teams.Count) fails.Add("evento " + i + " participantes");
             if (major != (ev.Brand == "MAJOR") || (major && !ev.Name.Contains("Major")) || ev.Brand == null || ev.Name == null) fails.Add("evento " + i + " marca/nome");
-            int tier = ev.Brand == "THUNDERPICK" || ev.Brand == "RIVALS" ? 1 : ev.Brand == "EWC" || ev.Brand == "MAJOR" ? 3 : 2;
+            int tier = ev.Brand == "FACEIT" || ev.Brand == "GAMERSCLUB" ? 0 : ev.Brand == "THUNDERPICK" || ev.Brand == "RIVALS" ? 1 : ev.Brand == "EWC" || ev.Brand == "MAJOR" ? 3 : 2;
             if (ev.Tier != tier) fails.Add("evento " + i + " tier");
         }
-        if (c.Events.Select(e => e.Name).Distinct().Count() != EventsPerSeason) fails.Add("nomes dos eventos repetidos");
-        if (c.Events[0].Name != "IEM Katowice" || c.Events[7].Brand != "EWC") fails.Add("calendario");
+        if (c.Events.Select(e => e.Name).Distinct().Count() != c.Events.Count) fails.Add("nomes dos eventos repetidos");
+        if (c.Events[0].Name != "IEM Katowice" || c.Events.Count(e => e.Brand == "EWC") != 1 || c.Events.Count(e => e.IsMajor) != 2 || !c.Events[c.Events.Count - 1].IsMajor
+            || c.Events.Count(e => e.Tier == 0) != 4 || c.Events.Count(e => e.Brand == "FACEIT") != 2 || c.Events.Count(e => e.Brand == "GAMERSCLUB") != 2)
+            fails.Add("calendario");
     }
 
     static void CheckEvent(EventState ev, string me, List<string> fails)
@@ -966,8 +1328,9 @@ public static class CareerEngine
         if (ev.Mvp == null || ev.Evps.Count < 5 || ev.Evps.Count > 7 || ev.Evps.Contains(ev.Mvp)) fails.Add(tag + "MVP/EVPs");
         foreach (MapGame m in ev.Swiss.Concat(ev.Playoffs).SelectMany(s => s.Maps))
         {
-            if (m.Stats.Count != 10) { fails.Add(tag + "mapa sem os 10 jogadores"); break; }
             SeriesState s = ev.Swiss.Concat(ev.Playoffs).First(x => x.Maps.Contains(m));
+            int players = Math.Min(5, Data.Find(s.A).Players.Count) + Math.Min(5, Data.Find(s.B).Players.Count); // teams.json pode ter elenco de 4
+            if (m.Stats.Count != players) { fails.Add(tag + "mapa sem todos os jogadores"); break; }
             if (m.Stats.Where(p => p.Team == s.A).Sum(p => p.Kills) != m.ScoreA || m.Stats.Where(p => p.Team == s.A).Sum(p => p.Deaths) != m.ScoreB)
             { fails.Add(tag + "kills do time diferente do placar"); break; }
         }
