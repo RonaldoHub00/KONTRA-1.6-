@@ -23,6 +23,7 @@ public class Player
     public string Name;      // "Kaike Cerato"
     public string Country;   // ISO 3166 alfa-2 ("BR")
     public double Skill;     // 0.80..1.40: base do rating nas partidas simuladas
+    public string Role;      // "AWP" para o AWPer do time (no jogo esse bot nasce de AWP); "" nos outros
 }
 
 // Estatistica de UM jogador em UM mapa (ou somada, nos perfis)
@@ -78,8 +79,8 @@ public class SeriesState
 public class EventState
 {
     public string Name;      // "IEM Katowice", "PGL Major Copenhagen"
-    public string Brand;     // "PGL", "IEM", "BLAST", "EWC", "THUNDERPICK", "RIVALS" ou "MAJOR" (icone do evento)
-    public int Tier;         // 1 = fraco (bots mais faceis) .. 3 = elite; Majors = 3
+    public string Brand;     // "PGL", "IEM", "BLAST", "EWC", "THUNDERPICK", "RIVALS", "MAJOR", "FACEIT" ou "GAMERSCLUB"
+    public int Tier;         // 0 = FACEIT/Gamers Club (so times fracos), 1 = fraco .. 3 = elite; Majors = 3
     public bool IsMajor;     // Major = 32 times, playoffs a partir das oitavas
     public List<string> Teams = new List<string>();
     public List<SeriesState> Swiss = new List<SeriesState>();      // todas as partidas do suico, na ordem das rodadas
@@ -101,4 +102,8 @@ public class CareerState
     public List<string> History = new List<string>();              // linhas de resumo
     public string Slot;      // nome do save: kontra\saves\<Slot>.json (cada carreira tem o seu)
     public Dictionary<string, double> RankPoints = new Dictionary<string, double>(); // ranking estilo HLTV da temporada, comeca zerado
+    public long Money;       // dinheiro do meu time (premios dos campeonatos, gasto em contratacoes)
+    public List<string> Ledger = new List<string>(); // extrato: "+$50.000 · 2o lugar IEM Katowice", "-$120.000 · contratou ZywOo"
+    public Dictionary<string, List<string>> Rosters = new Dictionary<string, List<string>>(); // elencos alterados por transferencias: Id do time -> nicks
+    public List<SeriesState> Friendlies = new List<SeriesState>(); // amistosos (Stage "friendly", nao valem pontos)
 }
