@@ -75,9 +75,12 @@ Set-Content $hud (@("$count") + $body)
 Write-Host "hud.txt: $(@($keep).Count) entradas de logo."
 
 # --- 5) CS:GO legacy (se instalado): Metamod + SourceMod + plugin kontra_tdm --
-$csgo = @("E:\SteamLibrary", "C:\Program Files (x86)\Steam", "D:\SteamLibrary") |
-    ForEach-Object { [IO.Path]::Combine($_, "steamapps\common\Counter-Strike Global Offensive") } |
-    Where-Object { [IO.File]::Exists([IO.Path]::Combine($_, "csgo.exe")) } | Select-Object -First 1
+# pasta do CS:GO: "csgo_dir" do kontra\settings.json, senao as bibliotecas comuns da Steam
+$settings = Join-Path $ModDir "kontra\settings.json"
+$cfgDir = if (Test-Path $settings) { (Get-Content $settings -Raw -Encoding UTF8 | ConvertFrom-Json).csgo_dir } else { $null }
+$csgo = @($cfgDir) + (@("E:\SteamLibrary", "C:\Program Files (x86)\Steam", "D:\SteamLibrary") |
+    ForEach-Object { [IO.Path]::Combine($_, "steamapps\common\Counter-Strike Global Offensive") }) |
+    Where-Object { $_ -and [IO.File]::Exists([IO.Path]::Combine($_, "csgo.exe")) } | Select-Object -First 1
 if ($csgo) {
     $game = Join-Path $csgo "csgo"
     # pacotes oficiais da AlliedModders baixados em E:\Games\_cs_stack_downloads (nao vao para o repo)
@@ -90,6 +93,11 @@ if ($csgo) {
             Expand-Archive $zip.FullName -DestinationPath $game -Force
         }
     }
+    # skins de arma, faca e luvas (kgns/weapons, kgns/gloves, extensao PTaH), baixados do GitHub
+    foreach ($pkg in @(@("weapons-v*.zip", "addons\sourcemod\plugins\weapons.smx"), @("gloves-v*.zip", "addons\sourcemod\plugins\gloves.smx"), @("ptah-v*-windows.zip", "addons\sourcemod\extensions\PTaH.ext.2.csgo.dll"))) {
+        $zip = Get-ChildItem $stack -Filter $pkg[0] | Sort-Object Name | Select-Object -Last 1
+        if ($zip -and -not (Test-Path (Join-Path $game $pkg[1]))) { Expand-Archive $zip.FullName -DestinationPath $game -Force }
+    }
     $sp = Join-Path $game "addons\sourcemod\scripting"
     if (Test-Path (Join-Path $sp "spcomp.exe")) {
         Copy-Item (Join-Path $repo "csgo\kontra_tdm.sp") $sp -Force
@@ -98,7 +106,7 @@ if ($csgo) {
     }
     New-Item -ItemType Directory -Force (Join-Path $game "kontra") | Out-Null
     # logos dos times em SVG para o placar (precisa do Python com Pillow)
-    $logos = (Get-Content (Join-Path $cstrike "..\kontra\settings.json") -Raw | ConvertFrom-Json).logos_path
+    $logos = (Get-Content $settings -Raw -Encoding UTF8 | ConvertFrom-Json).logos_path
     if ($logos -and (Test-Path $logos) -and (Get-Command python -ErrorAction SilentlyContinue)) {
         & python (Join-Path $repo "tools\logo2svg.py") $logos $game | Out-Host
     }

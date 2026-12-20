@@ -31,6 +31,7 @@ bool g_started, g_over;
 int g_streak[MAXPLAYERS + 1], g_kills[MAXPLAYERS + 1], g_deaths[MAXPLAYERS + 1];
 bool g_mult[MAXPLAYERS + 1];
 char g_resultMsg[160];
+bool g_named[MAXPLAYERS + 1];    // bot ja recebeu o nick do elenco
 Handle g_hud;
 
 // ids do launcher (nomes do 1.6) -> armas do CS:GO
@@ -70,7 +71,7 @@ public void OnConfigsExecuted()
     ServerCommand("mp_teammates_are_enemies 0; mp_respawn_on_death_t 1; mp_respawn_on_death_ct 1; mp_respawn_immunitytime 2");
     ServerCommand("mp_ignore_round_win_conditions 1; mp_roundtime 60; mp_roundtime_defuse 60; mp_roundtime_hostage 60; mp_freezetime 0; mp_warmuptime 0; mp_warmup_end");
     ServerCommand("mp_buytime 0; mp_buy_anywhere 0; mp_startmoney 0; mp_maxmoney 0; mp_free_armor 1; mp_give_player_c4 0; mp_friendlyfire 0; mp_autoteambalance 0; mp_limitteams 0");
-    ServerCommand("mp_death_drop_gun 0; mp_death_drop_grenade 0; mp_timelimit 0; mp_maxrounds 0; mp_humanteam t; mp_randomspawn 1; mp_autokick 0");
+    ServerCommand("sv_disable_show_team_select_menu 1; mp_force_pick_time 0; mp_death_drop_gun 0; mp_death_drop_grenade 0; mp_timelimit 0; mp_maxrounds 0; mp_humanteam t; mp_randomspawn 1; mp_autokick 0");
     ServerCommand("mp_teamname_2 \"%s\"; mp_teamname_1 \"%s\"", g_teamName[0], g_teamName[1]);
     if (g_logo[0][0]) ServerCommand("mp_teamlogo_2 %s", g_logo[0]);
     if (g_logo[1][0]) ServerCommand("mp_teamlogo_1 %s", g_logo[1]);
@@ -80,21 +81,34 @@ public void OnConfigsExecuted()
     CreateTimer(1.0, TimerAddBots);
 }
 
-// 4 bots no T (o humano e o 5o) e 5 no CT, com os nomes do elenco
+// 4 bots no T (o humano e o 5o) e 5 no CT. bot_add_t "nome" so aceita nomes do
+// botprofile.db, entao os bots entram com nome padrao e o plugin troca pelo elenco.
 public Action TimerAddBots(Handle t)
 {
-    AddBots("t", g_roster[0], 4);
-    AddBots("ct", g_roster[1], 5);
+    for (int i = 0; i < 4; i++) ServerCommand("bot_add_t");
+    for (int i = 0; i < 5; i++) ServerCommand("bot_add_ct");
     return Plugin_Stop;
 }
 
-void AddBots(const char[] side, const char[] roster, int count)
+// da a cada bot sem nick o primeiro nick livre do elenco do time dele
+void NameBots()
 {
-    char names[5][32];
-    int n = roster[0] ? ExplodeString(roster, ",", names, sizeof(names), sizeof(names[])) : 0;
-    for (int i = 0; i < count; i++) {
-        if (i < n && names[i][0]) ServerCommand("bot_add_%s \"%s\"", side, names[i]);
-        else ServerCommand("bot_add_%s", side);
+    char names[5][32], cur[32];
+    for (int side = 0; side < 2; side++) {
+        int team = side == 0 ? CS_TEAM_T : CS_TEAM_CT;
+        int n = g_roster[side][0] ? ExplodeString(g_roster[side], ",", names, sizeof(names), sizeof(names[])) : 0;
+        for (int c = 1; c <= MaxClients; c++) {
+            if (!IsClientInGame(c) || !IsFakeClient(c) || g_named[c] || GetClientTeam(c) != team) continue;
+            for (int k = 0; k < n; k++) {
+                bool used = false;
+                for (int o = 1; o <= MaxClients && !used; o++) {
+                    if (o == c || !IsClientInGame(o)) continue;
+                    GetClientName(o, cur, sizeof(cur));
+                    used = StrEqual(cur, names[k]);
+                }
+                if (!used) { SetClientName(c, names[k]); g_named[c] = true; break; }
+            }
+        }
     }
 }
 
@@ -145,7 +159,7 @@ void LookupLogo(char[] logo, int len)
     delete f;
 }
 
-void ResetStats(int i) { g_streak[i] = 0; g_kills[i] = 0; g_deaths[i] = 0; g_mult[i] = false; }
+void ResetStats(int i) { g_streak[i] = 0; g_kills[i] = 0; g_deaths[i] = 0; g_mult[i] = false; g_named[i] = false; }
 
 public void OnClientDisconnect(int client) { ResetStats(client); }
 
@@ -177,11 +191,15 @@ public void EvSpawn(Event e, const char[] name, bool dontBroadcast)
 {
     int c = GetClientOfUserId(e.GetInt("userid"));
     if (c) CreateTimer(0.1, TimerLoadout, GetClientUserId(c));
-    if (!g_started && c && !IsFakeClient(c)) {
-        g_started = true;
-        g_endTime = GetGameTime() + g_matchTime;
-        PrintCenterTextAll("VALENDO! %d:%02d no relógio. Mata mais que o outro time!", RoundToFloor(g_matchTime) / 60, RoundToFloor(g_matchTime) % 60);
-    }
+}
+
+// o relogio comeca quando o humano nasce no T
+void StartMatch()
+{
+    g_started = true;
+    g_endTime = GetGameTime() + g_matchTime;
+    PrintCenterTextAll("VALENDO! %d:%02d no relógio. Mata mais que o outro time!", RoundToFloor(g_matchTime) / 60, RoundToFloor(g_matchTime) % 60);
+    LogMessage("MATCH_START tempo=%.0f", g_matchTime);
 }
 
 public Action TimerLoadout(Handle t, int userid)
@@ -248,6 +266,14 @@ public void EvDeath(Event e, const char[] name, bool dontBroadcast)
 
 public Action TimerTick(Handle t)
 {
+    NameBots();
+    // humano sempre no T e vivo (o menu de time fica desligado)
+    for (int i = 1; i <= MaxClients; i++) {
+        if (!IsClientInGame(i) || IsFakeClient(i) || g_over) continue;
+        if (GetClientTeam(i) != CS_TEAM_T) ChangeClientTeam(i, CS_TEAM_T);
+        if (!IsPlayerAlive(i) && !g_started) CS_RespawnPlayer(i);
+        if (!g_started && IsPlayerAlive(i)) StartMatch();
+    }
     if (!g_started) return Plugin_Continue;
     float left = g_endTime - GetGameTime();
     if (left < 0.0) left = 0.0;
