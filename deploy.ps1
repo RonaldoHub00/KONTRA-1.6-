@@ -98,6 +98,9 @@ if ($csgo) {
         $zip = Get-ChildItem $stack -Filter $pkg[0] | Sort-Object Name | Select-Object -Last 1
         if ($zip -and -not (Test-Path (Join-Path $game $pkg[1]))) { Expand-Archive $zip.FullName -DestinationPath $game -Force }
     }
+    # skins precisam disso desligado (so vale offline; o jogo abre com -insecure, sem VAC)
+    $core = Join-Path $game "addons\sourcemod\configs\core.cfg"
+    if (Test-Path $core) { (Get-Content $core -Raw) -replace '"FollowCSGOServerGuidelines"\s+"yes"', '"FollowCSGOServerGuidelines"	"no"' | Set-Content $core -NoNewline }
     $sp = Join-Path $game "addons\sourcemod\scripting"
     if (Test-Path (Join-Path $sp "spcomp.exe")) {
         Copy-Item (Join-Path $repo "csgo\kontra_tdm.sp") $sp -Force
