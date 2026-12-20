@@ -54,7 +54,12 @@ public class LoadoutPage : Grid
     // Skins de armas: arma -> skins (Img = PNG de preview, Desc = luvas); escolha: arma -> Id
     readonly Dictionary<string, List<Weapon>> skins = new Dictionary<string, List<Weapon>>();
     readonly Dictionary<string, string> chosenSkin = new Dictionary<string, string>();
-    readonly StackPanel skinRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+    readonly StackPanel skinRow = new StackPanel { Orientation = Orientation.Horizontal };
+    readonly StackPanel gloveRow = new StackPanel { Orientation = Orientation.Horizontal };
+    string chosenGloves = "";   // CS:GO: "grupo:skin" das luvas
+    // CS:GO usa outras chaves no loadout.ini, para nao misturar com as skins do 1.6
+    static string SkinKey { get { return Data.IsCsgo ? "csskin_" : "skin_"; } }
+    static string KnifeKey { get { return Data.IsCsgo ? "csknife" : "knife"; } }
 
     readonly Image weaponImg = new Image();
     readonly TextBlock status = new TextBlock();
@@ -84,12 +89,28 @@ public class LoadoutPage : Grid
     public LoadoutPage()
     {
         cstrike = Data.Cstrike;
-        Knives = new[] { new Weapon("default", "Faca padrão", "", "A faca original do CS 1.6.") }
-            .Concat(KnifeCatalog.Load(Data.ModDir).Select(k => new Weapon(k.Id, k.Name, k.Preview, k.Gloves == "" ? "Sem luvas" : k.Gloves)))
-            .ToArray();
-        foreach (var sk in SkinCatalog.Load(Data.ModDir)) {
-            if (!skins.ContainsKey(sk.Weapon)) skins[sk.Weapon] = new List<Weapon>();
-            skins[sk.Weapon].Add(new Weapon(sk.Id, sk.Name.Contains("|") ? sk.Name.Substring(sk.Name.IndexOf('|') + 1).Trim() : sk.Name, sk.Preview, sk.Gloves));
+        if (Data.IsCsgo) {
+            // CS:GO: facas e skins do proprio jogo (listas dos plugins kgns); Id da skin = indice da pintura
+            CsgoSkins.Load(Data.CsgoDir);
+            Knives = new[] { new Weapon("0", "Faca padrão", "", "A faca normal do seu time.") }
+                .Concat(CsgoSkins.Knives.Select(k => new Weapon(k[0], k[1], "", "Faca do CS:GO"))).ToArray();
+            foreach (var w in Primaries.Concat(Secondaries)) {
+                string cls; List<CsgoSkins.Skin> list;
+                if (CsgoSkins.WeaponClass.TryGetValue(w.Id, out cls) && CsgoSkins.Weapons.TryGetValue(cls, out list))
+                    skins[w.Id] = list.Select(x => new Weapon(x.Index, x.Name, "", "")).ToList();
+            }
+            foreach (var k in CsgoSkins.Knives) {
+                List<CsgoSkins.Skin> list;
+                if (CsgoSkins.Weapons.TryGetValue(k[2], out list)) skins[k[0]] = list.Select(x => new Weapon(x.Index, x.Name, "", "")).ToList();
+            }
+        } else {
+            Knives = new[] { new Weapon("default", "Faca padrão", "", "A faca original do CS 1.6.") }
+                .Concat(KnifeCatalog.Load(Data.ModDir).Select(k => new Weapon(k.Id, k.Name, k.Preview, k.Gloves == "" ? "Sem luvas" : k.Gloves)))
+                .ToArray();
+            foreach (var sk in SkinCatalog.Load(Data.ModDir)) {
+                if (!skins.ContainsKey(sk.Weapon)) skins[sk.Weapon] = new List<Weapon>();
+                skins[sk.Weapon].Add(new Weapon(sk.Id, sk.Name.Contains("|") ? sk.Name.Substring(sk.Name.IndexOf('|') + 1).Trim() : sk.Name, sk.Preview, sk.Gloves));
+            }
         }
         LoadIni();
 
@@ -139,7 +160,12 @@ public class LoadoutPage : Grid
         tabSec.MouseLeftButtonUp += (s, e) => SetTab(1);
         tabKnife.MouseLeftButtonUp += (s, e) => SetTab(2);
         tabIndicator.RenderTransform = tabSlide;
-        bar.Children.Add(skinRow);
+        // as listas de skins podem ser longas: rolam para os lados com a roda do mouse
+        foreach (var row in new[] { skinRow, gloveRow }) {
+            var sv = new ScrollViewer { Content = row, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Margin = new Thickness(0, 0, 0, 8) };
+            sv.PreviewMouseWheel += (s2, e2) => { sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e2.Delta); e2.Handled = true; };
+            bar.Children.Add(sv);
+        }
         bar.Children.Add(tabs);
 
         scroller.Content = cards;
@@ -182,8 +208,9 @@ public class LoadoutPage : Grid
     {
         skinRow.Children.Clear();
         var w = Current();
-        if (tab == 2 || !skins.ContainsKey(w.Id)) { skinRow.Visibility = Visibility.Collapsed; return; }
-        skinRow.Visibility = Visibility.Visible;
+        BuildGloves();
+        if ((tab == 2 && !Data.IsCsgo) || !skins.ContainsKey(w.Id)) { Show(skinRow, false); return; }
+        Show(skinRow, true);
         var label = Ui.Body(Ui.Spaced("SKIN"), 12, new SolidColorBrush(Color.FromRgb(170, 170, 170)));
         label.VerticalAlignment = VerticalAlignment.Center; label.Margin = new Thickness(0, 0, 12, 0);
         skinRow.Children.Add(label);
@@ -202,6 +229,35 @@ public class LoadoutPage : Grid
                 SaveIni(); BuildSkins(); ShowWeapon(w);
             };
             skinRow.Children.Add(chip);
+        }
+    }
+
+    // a linha fica dentro de um ScrollViewer: esconde/mostra o conjunto
+    static void Show(StackPanel row, bool on)
+    {
+        var sv = row.Parent as FrameworkElement;
+        (sv ?? row).Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // CS:GO: linha de luvas na aba Faca e luvas
+    void BuildGloves()
+    {
+        gloveRow.Children.Clear();
+        if (tab != 2 || !Data.IsCsgo || CsgoSkins.Gloves.Count == 0) { Show(gloveRow, false); return; }
+        Show(gloveRow, true);
+        var label = Ui.Body(Ui.Spaced("LUVAS"), 12, new SolidColorBrush(Color.FromRgb(170, 170, 170)));
+        label.VerticalAlignment = VerticalAlignment.Center; label.Margin = new Thickness(0, 0, 12, 0);
+        gloveRow.Children.Add(label);
+        var opts = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", "Padrão") };
+        opts.AddRange(CsgoSkins.Gloves);
+        foreach (var gl in opts) {
+            bool sel = chosenGloves == gl.Key;
+            var chip = Ui.Card(Ui.Text(gl.Value, 16, sel ? Brushes.White : new SolidColorBrush(Color.FromRgb(200, 200, 200))), sel);
+            chip.Padding = new Thickness(12, 4, 12, 4); chip.Margin = new Thickness(0, 0, 6, 0); chip.CornerRadius = new CornerRadius(14);
+            Ui.Hover(chip);
+            var pick = gl.Key;
+            chip.MouseLeftButtonUp += (s, e) => { chosenGloves = pick; SaveIni(); BuildGloves(); };
+            gloveRow.Children.Add(chip);
         }
     }
 
@@ -283,16 +339,24 @@ public class LoadoutPage : Grid
             string k = kv[0].Trim().ToLower(), v = kv[1].Trim().ToLower();
             if (k == "primary") primary = Primaries.FirstOrDefault(w => w.Id == v) ?? primary;
             else if (k == "secondary") secondary = Secondaries.FirstOrDefault(w => w.Id == v) ?? secondary;
-            else if (k == "knife") knife = Knives.FirstOrDefault(w => w.Id == v) ?? knife;
-            else if (k.StartsWith("skin_") && v != "") chosenSkin[k.Substring(5)] = v;
+            else if (k == KnifeKey) knife = Knives.FirstOrDefault(w => w.Id == v) ?? knife;
+            else if (k.StartsWith(SkinKey) && v != "") chosenSkin[k.Substring(SkinKey.Length)] = v;
+            else if (k == "csgloves") chosenGloves = v;
         }
     }
 
     void SaveIni()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(IniPath));
-        File.WriteAllText(IniPath, "primary=" + primary.Id + "\r\nsecondary=" + secondary.Id + "\r\nknife=" + knife.Id + "\r\n"
-            + string.Concat(chosenSkin.Select(kv => "skin_" + kv.Key + "=" + kv.Value + "\r\n")));
+        // guarda as linhas do outro jogo (1.6 <-> CS:GO) e reescreve so as deste
+        var keep = File.Exists(IniPath) ? File.ReadAllLines(IniPath).Where(l => {
+            string k = l.Split('=')[0].Trim().ToLower();
+            return k != "" && k != "primary" && k != "secondary" && k != KnifeKey && !k.StartsWith(SkinKey) && !(Data.IsCsgo && k == "csgloves");
+        }).ToList() : new List<string>();
+        File.WriteAllText(IniPath, "primary=" + primary.Id + "\r\nsecondary=" + secondary.Id + "\r\n" + KnifeKey + "=" + knife.Id + "\r\n"
+            + string.Concat(chosenSkin.Select(kv => SkinKey + kv.Key + "=" + kv.Value + "\r\n"))
+            + (Data.IsCsgo && chosenGloves != "" ? "csgloves=" + chosenGloves + "\r\n" : "")
+            + string.Concat(keep.Select(l => l + "\r\n")));
     }
 
 }

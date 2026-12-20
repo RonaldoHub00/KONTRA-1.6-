@@ -53,6 +53,7 @@ public void OnPluginStart()
     AddCommandListener(CmdBlocked, "buymenu");
     AddCommandListener(CmdJoinTeam, "jointeam");
     g_hud = CreateHudSynchronizer();
+    HookUserMessage(GetUserMessageId("SayText2"), MsgSayText2, true);
     CreateTimer(1.0, TimerTick, _, TIMER_REPEAT);
 }
 
@@ -71,7 +72,7 @@ public void OnConfigsExecuted()
     ServerCommand("mp_teammates_are_enemies 0; mp_respawn_on_death_t 1; mp_respawn_on_death_ct 1; mp_respawn_immunitytime 2");
     ServerCommand("mp_ignore_round_win_conditions 1; mp_roundtime 60; mp_roundtime_defuse 60; mp_roundtime_hostage 60; mp_freezetime 0; mp_warmuptime 0; mp_warmup_end");
     ServerCommand("mp_buytime 0; mp_buy_anywhere 0; mp_startmoney 0; mp_maxmoney 0; mp_free_armor 1; mp_give_player_c4 0; mp_friendlyfire 0; mp_autoteambalance 0; mp_limitteams 0");
-    ServerCommand("sv_disable_show_team_select_menu 1; mp_force_pick_time 0; mp_death_drop_gun 0; mp_death_drop_grenade 0; mp_timelimit 0; mp_maxrounds 0; mp_humanteam t; mp_randomspawn 1; mp_autokick 0");
+    ServerCommand("sv_disable_show_team_select_menu 1; mp_force_pick_time 0; mp_death_drop_gun 0; mp_death_drop_grenade 0; mp_timelimit 0; mp_maxrounds 99; mp_match_can_clinch 0; mp_halftime 0; mp_match_end_changelevel 0; mp_humanteam t; mp_randomspawn 1; mp_autokick 0");
     ServerCommand("mp_teamname_2 \"%s\"; mp_teamname_1 \"%s\"", g_teamName[0], g_teamName[1]);
     if (g_logo[0][0]) ServerCommand("mp_teamlogo_2 %s", g_logo[0]);
     if (g_logo[1][0]) ServerCommand("mp_teamlogo_1 %s", g_logo[1]);
@@ -186,6 +187,14 @@ public Action CmdJoinTeam(int client, const char[] cmd, int argc)
 
 public Action CmdBlocked(int client, const char[] cmd, int argc) { return Plugin_Handled; }
 
+// esconde "X mudou o nome para Y" quando o plugin da o nick do elenco aos bots
+public Action MsgSayText2(UserMsg id, Protobuf msg, const int[] players, int count, bool reliable, bool init)
+{
+    char name[64];
+    msg.ReadString("msg_name", name, sizeof(name));
+    return StrEqual(name, "#Cstrike_Name_Change") ? Plugin_Handled : Plugin_Continue;
+}
+
 // ---------------------------------------------------------------- loadout
 public void EvSpawn(Event e, const char[] name, bool dontBroadcast)
 {
@@ -242,6 +251,92 @@ void ReadLoadout(int &p, int &s)
         else if (StrEqual(kv[0], "secondary")) { for (int i = 0; i < sizeof(g_sec); i++) if (StrEqual(kv[1], g_sec[i][0], false)) s = i; }
     }
     delete f;
+}
+
+// ---------------------------------------------------------------- skins
+// O launcher grava no loadout.ini: csskin_<arma>=<pintura>, csknife=<faca>, csgloves=<grupo>:<pintura>.
+// Aqui isso vai para o banco dos plugins kgns/weapons e kgns/gloves ("storage-local"),
+// e eles sao recarregados para ler a escolha. Assim voce ja nasce com as skins.
+char g_knifeCls[][][] = {
+    {"33", "knife_karambit"}, {"34", "knife_m9_bayonet"}, {"35", "bayonet"}, {"36", "knife_survival_bowie"},
+    {"37", "knife_butterfly"}, {"38", "knife_flip"}, {"39", "knife_push"}, {"40", "knife_tactical"},
+    {"41", "knife_falchion"}, {"42", "knife_gut"}, {"43", "knife_ursus"}, {"44", "knife_gypsy_jackknife"},
+    {"45", "knife_stiletto"}, {"46", "knife_widowmaker"}, {"48", "knife_css"}, {"49", "knife_cord"},
+    {"50", "knife_canis"}, {"51", "knife_outdoor"}, {"52", "knife_skeleton"}
+};
+
+public void OnClientPostAdminCheck(int client)
+{
+    if (IsFakeClient(client)) return;
+    char sid[32];
+    if (!GetClientAuthId(client, AuthId_Steam2, sid, sizeof(sid), true)) return;
+
+    char wset[2048], gset[256], line[128], kv[2][64], col[48];
+    wset[0] = gset[0] = '\0';
+    File f = OpenFile("kontra/loadout.ini", "rt");
+    if (f == null) return;
+    while (f.ReadLine(line, sizeof(line))) {
+        TrimString(line);
+        if (ExplodeString(line, "=", kv, 2, sizeof(kv[])) < 2) continue;
+        TrimString(kv[0]); TrimString(kv[1]);
+        if (StrEqual(kv[0], "csknife") && StringToInt(kv[1]) >= 0) {
+            Format(wset, sizeof(wset), "%s%sknife=%d", wset, wset[0] ? "," : "", StringToInt(kv[1]));
+        } else if (StrContains(kv[0], "csskin_") == 0 && StringToInt(kv[1]) > 0 && SkinColumn(kv[0][7], col, sizeof(col))) {
+            Format(wset, sizeof(wset), "%s%s%s=%d,%s_float=0.01", wset, wset[0] ? "," : "", col, StringToInt(kv[1]), col);
+        } else if (StrEqual(kv[0], "csgloves")) {
+            char gp[2][16];
+            if (ExplodeString(kv[1], ":", gp, 2, sizeof(gp[])) == 2) {
+                int g = StringToInt(gp[0]), pk = StringToInt(gp[1]);
+                FormatEx(gset, sizeof(gset), "t_group=%d,t_glove=%d,t_float=0.01,ct_group=%d,ct_glove=%d,ct_float=0.01", g, pk, g, pk);
+            }
+        }
+    }
+    delete f;
+    if (!wset[0] && !gset[0]) return;
+
+    DataPack pack = new DataPack();
+    pack.WriteString(sid); pack.WriteString(wset); pack.WriteString(gset);
+    Database.Connect(OnSkinsDb, "storage-local", pack);
+}
+
+// arma do launcher (ou indice da faca) -> coluna do banco do kgns/weapons
+bool SkinColumn(const char[] id, char[] col, int len)
+{
+    for (int i = 0; i < sizeof(g_prim); i++) if (StrEqual(id, g_prim[i][0])) { strcopy(col, len, g_prim[i][1][7]); return true; }
+    for (int i = 0; i < sizeof(g_sec); i++) if (StrEqual(id, g_sec[i][0])) { strcopy(col, len, g_sec[i][1][7]); return true; }
+    for (int i = 0; i < sizeof(g_knifeCls); i++) if (StrEqual(id, g_knifeCls[i][0])) { strcopy(col, len, g_knifeCls[i][1]); return true; }
+    return false;
+}
+
+public void OnSkinsDb(Database db, const char[] error, DataPack pack)
+{
+    char sid[32], wset[2048], gset[256], q[2300];
+    pack.Reset(); pack.ReadString(sid, sizeof(sid)); pack.ReadString(wset, sizeof(wset)); pack.ReadString(gset, sizeof(gset));
+    delete pack;
+    if (db == null) { LogError("skins: banco storage-local indisponivel: %s", error); return; }
+    Transaction t = new Transaction();
+    if (wset[0]) {
+        FormatEx(q, sizeof(q), "INSERT OR IGNORE INTO weapons (steamid) VALUES ('%s')", sid); t.AddQuery(q);
+        FormatEx(q, sizeof(q), "UPDATE weapons SET %s WHERE steamid = '%s'", wset, sid); t.AddQuery(q);
+    }
+    if (gset[0]) {
+        FormatEx(q, sizeof(q), "INSERT OR IGNORE INTO gloves (steamid) VALUES ('%s')", sid); t.AddQuery(q);
+        FormatEx(q, sizeof(q), "UPDATE gloves SET %s WHERE steamid = '%s'", gset, sid); t.AddQuery(q);
+    }
+    db.Execute(t, OnSkinsSaved, OnSkinsFailed, db);
+}
+
+public void OnSkinsSaved(Database db, any data, int num, DBResultSet[] results, any[] queryData)
+{
+    delete db;
+    LogMessage("skins do loadout aplicadas");
+    ServerCommand("sm plugins reload weapons; sm plugins reload gloves");   // relê a escolha
+}
+
+public void OnSkinsFailed(Database db, any data, int num, const char[] error, int failIndex, any[] queryData)
+{
+    delete db;
+    LogError("skins: falha ao gravar (%d): %s", failIndex, error);
 }
 
 // ---------------------------------------------------------------- pontuacao

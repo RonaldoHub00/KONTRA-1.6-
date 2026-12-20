@@ -268,7 +268,8 @@ public static class Data
 
         // os bots precisam de navegacao: grafo do YaPB no 1.6, arquivo .nav no CS:GO
         string graphs = Path.Combine(Cstrike, "addons\\yapb\\data\\graph");
-        Maps = files.Where(f => IsCsgo ? File.Exists(Path.Combine(mapsDir, f + ".nav")) : File.Exists(Path.Combine(graphs, f + ".graph")))
+        // CS:GO: so mapas de/cs oficiais (fora corrida armamentista, Danger Zone, treino e baixados do Workshop)
+        Maps = files.Where(f => IsCsgo ? Regex.IsMatch(f, "^(de|cs)_") && File.Exists(Path.Combine(mapsDir, f + ".nav")) : File.Exists(Path.Combine(graphs, f + ".graph")))
             .Select(f => new MapInfo { File = f, Name = MapName(f) })
             .OrderBy(m => m.Name).ToList();
     }
