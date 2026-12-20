@@ -220,8 +220,10 @@ public Action TimerLoadout(Handle t, int userid)
     StripWeapons(c);
     GivePlayerItem(c, "weapon_knife");
     GivePlayerItem(c, g_sec[s][1]);
-    int w = GivePlayerItem(c, g_prim[p][1]);
-    if (w > 0) EquipPlayerWeapon(c, w);
+    // GivePlayerItem ja equipa; EquipPlayerWeapon em cima da arma que o plugin de skins
+    // recria deixava a arma na tela sem bracos e sem atirar
+    GivePlayerItem(c, g_prim[p][1]);
+    if (!IsFakeClient(c)) ClientCommand(c, "slot1");
     return Plugin_Stop;
 }
 
