@@ -15,7 +15,7 @@ import sys
 
 from PIL import Image
 
-SIZE, COLORS = 72, 24
+SIZE, COLORS = 48, 12  # menos cores e pixels = SVG mais leve para o Panorama desenhar
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 

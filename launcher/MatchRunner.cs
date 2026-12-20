@@ -43,7 +43,7 @@ public static class MatchRunner
                 ? Process.Start(new ProcessStartInfo {
                     FileName = Path.Combine(Data.CsgoDir, "csgo.exe"),
                     WorkingDirectory = Data.CsgoDir,
-                    Arguments = "-insecure -novid -console -nojoy +game_type 0 +game_mode 0 +maxplayers 10 +map " + map,
+                    Arguments = "-insecure -novid -console -nojoy -high +mat_queue_mode 2 +game_type 0 +game_mode 0 +maxplayers 10 +map " + map,
                     UseShellExecute = false
                 })
                 // 1.6: maxplayers 11 porque o YaPB deixa 1 vaga livre, entao 5x5 precisa de 11
