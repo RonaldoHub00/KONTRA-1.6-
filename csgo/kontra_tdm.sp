@@ -2,7 +2,7 @@
 //  KONTRA - TDM para CS:GO (SourceMod 1.11)
 //  Mesmo contrato do plugin do 1.6 (plugins/tdm_core.sma), lido em csgo/kontra/:
 //    match_config.ini : team_t, team_ct, logo_t, logo_ct, time_limit, overtime_time,
-//                       map, bot_difficulty (0..4), roster_t, roster_ct
+//                       map, bot_difficulty (0..4), roster_t, roster_ct, awp (nicks que nascem de AWP)
 //    loadout.ini      : primary=, secondary= (ids do launcher, nomes do 1.6)
 //    match_result.ini : winner, score_t, score_ct, overtime, overtime_periods,
 //                       mvp_name, mvp_kills, player=<nick>;<T|CT>;<kills>;<deaths>
@@ -24,6 +24,7 @@ public Plugin myinfo = { name = "KONTRA TDM", author = "KONTRA", description = "
 char g_teamName[2][64];          // [0] = T, [1] = CT
 char g_logo[2][32];
 char g_roster[2][256];
+char g_awp[300];                 // ",ZywOo,m0NESY," : bots com esses nicks nascem de AWP
 float g_matchTime = 240.0, g_otTime = 30.0, g_endTime;
 int g_botLevel = -1;
 int g_score[2], g_otPeriod;
@@ -107,7 +108,12 @@ void NameBots()
                     GetClientName(o, cur, sizeof(cur));
                     used = StrEqual(cur, names[k]);
                 }
-                if (!used) { SetClientName(c, names[k]); g_named[c] = true; break; }
+                if (!used) {
+                    SetClientName(c, names[k]); g_named[c] = true;
+                    // nasceu antes de ganhar o nick: refaz o loadout para o AWPer pegar a AWP
+                    if (IsAwper(c) && IsPlayerAlive(c)) CreateTimer(0.1, TimerLoadout, GetClientUserId(c));
+                    break;
+                }
             }
         }
     }
@@ -119,6 +125,7 @@ void LoadConfig()
     strcopy(g_teamName[1], sizeof(g_teamName[]), "Time Azul");
     g_logo[0][0] = g_logo[1][0] = '\0';
     g_roster[0][0] = g_roster[1][0] = '\0';
+    g_awp[0] = '\0';
     g_matchTime = 240.0; g_otTime = 30.0; g_botLevel = -1;
 
     File f = OpenFile("kontra/match_config.ini", "rt");
@@ -134,6 +141,7 @@ void LoadConfig()
         else if (StrEqual(kv[0], "logo_ct")) strcopy(g_logo[1], sizeof(g_logo[]), kv[1]);
         else if (StrEqual(kv[0], "roster_t")) strcopy(g_roster[0], sizeof(g_roster[]), kv[1]);
         else if (StrEqual(kv[0], "roster_ct")) strcopy(g_roster[1], sizeof(g_roster[]), kv[1]);
+        else if (StrEqual(kv[0], "awp")) Format(g_awp, sizeof(g_awp), ",%s,", kv[1]);
         else if (StrEqual(kv[0], "time_limit") && StringToFloat(kv[1]) >= 5.0) g_matchTime = StringToFloat(kv[1]);
         else if (StrEqual(kv[0], "overtime_time") && StringToFloat(kv[1]) >= 5.0) g_otTime = StringToFloat(kv[1]);
         else if (StrEqual(kv[0], "bot_difficulty")) g_botLevel = StringToInt(kv[1]);
@@ -217,6 +225,12 @@ public Action TimerLoadout(Handle t, int userid)
     if (!c || !IsClientInGame(c) || !IsPlayerAlive(c)) return Plugin_Stop;
     int p = GetRandomInt(0, sizeof(g_prim) - 1), s = GetRandomInt(0, sizeof(g_sec) - 1);
     if (!IsFakeClient(c)) ReadLoadout(p, s);
+    else if (IsAwper(c)) {
+        p = 2;   // weapon_awp em g_prim
+        char nick[32];
+        GetClientName(c, nick, sizeof(nick));
+        LogMessage("AWP -> %s", nick);
+    }
     StripWeapons(c);
     GivePlayerItem(c, "weapon_knife");
     GivePlayerItem(c, g_sec[s][1]);
@@ -225,6 +239,15 @@ public Action TimerLoadout(Handle t, int userid)
     GivePlayerItem(c, g_prim[p][1]);
     if (!IsFakeClient(c)) ClientCommand(c, "slot1");
     return Plugin_Stop;
+}
+
+bool IsAwper(int c)
+{
+    if (!g_awp[0] || !IsFakeClient(c)) return false;
+    char key[40];
+    GetClientName(c, key, sizeof(key));
+    Format(key, sizeof(key), ",%s,", key);
+    return StrContains(g_awp, key, false) != -1;
 }
 
 void StripWeapons(int c)

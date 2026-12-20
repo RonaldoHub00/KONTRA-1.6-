@@ -25,14 +25,19 @@ public static class MatchRunner
         string loadout = Path.Combine(Data.Cstrike, "tdm\\loadout.ini");
         if (Data.IsCsgo && File.Exists(loadout)) File.Copy(loadout, Path.Combine(tdm, "loadout.ini"), true);
         // bots com os nicks do elenco: no T o humano ocupa uma vaga (4 nicks), no CT os 5
-        string rosterT = Roster(human, 4), rosterCT = Roster(enemy, 5);
+        var botsT = Bots(human, 4);
+        var botsCT = Bots(enemy, 5);
+        string rosterT = Roster(botsT), rosterCT = Roster(botsCT);
+        // AWPers reais (Role == "AWP") nascem de AWP no jogo
+        string awp = Roster(botsT.Concat(botsCT).Where(p => p.Role == "AWP").ToList());
         File.WriteAllText(Path.Combine(tdm, "match_config.ini"),
             "team_t=" + human.Name + "\r\nteam_ct=" + enemy.Name +
             "\r\nlogo_t=" + human.Id + "\r\nlogo_ct=" + enemy.Id +
             "\r\ntime_limit=240\r\novertime_time=30\r\nmap=" + map + "\r\n" +
             (BotLevel >= 1 && BotLevel <= 5 ? "bot_difficulty=" + (BotLevel - 1) + "\r\n" : "") +
             (rosterT != "" ? "roster_t=" + rosterT + "\r\n" : "") +
-            (rosterCT != "" ? "roster_ct=" + rosterCT + "\r\n" : ""));
+            (rosterCT != "" ? "roster_ct=" + rosterCT + "\r\n" : "") +
+            (awp != "" ? "awp=" + awp + "\r\n" : ""));
         BotLevel = 0;
         if (File.Exists(resultPath)) File.Delete(resultPath);
 
@@ -110,10 +115,19 @@ public static class MatchRunner
     }
 
     // "KSCERATO,yuurih,..." com nicks limpos (sem , " ; nem quebra de linha; ate 31 chars); "" se nao ha elenco
-    static string Roster(Team t, int max)
+    static string Roster(List<Player> bots)
     {
-        if (t == null || t.Players == null) return "";
-        return string.Join(",", t.Players.Take(max).Select(p => CleanNick(p.Nick)).Where(n => n != ""));
+        return string.Join(",", bots.Select(p => CleanNick(p.Nick)).Where(n => n != ""));
+    }
+
+    // os primeiros max jogadores do elenco; se o AWPer ficou de fora, ele entra no lugar do ultimo
+    static List<Player> Bots(Team t, int max)
+    {
+        if (t == null || t.Players == null) return new List<Player>();
+        var bots = t.Players.Where(p => p != null).Take(max).ToList();
+        var awper = t.Players.FirstOrDefault(p => p != null && p.Role == "AWP");
+        if (awper != null && !bots.Contains(awper) && bots.Count == max) bots[max - 1] = awper;
+        return bots;
     }
 
     // shortcut: corta em 31 caracteres, nao bytes; nick nao-ASCII muito longo pode passar de 31 bytes no jogo

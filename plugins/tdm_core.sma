@@ -64,6 +64,7 @@ new g_botLevel = -1;               // yb_difficulty 0..4; -1 = deixa o yapb.cfg 
 #define ROSTER_MAX 5
 new g_roster[2][ROSTER_MAX][32];
 new g_rosterCount[2];
+new g_awp[220];                    // ",ZywOo,m0NESY," : bots com esses nicks nascem de AWP
 new g_nick[33][32];                // nome do elenco dado ao bot ("" = nome do YaPB)
 new g_nickSide[33];                // lado (0 T, 1 CT) do nome em g_nick
 new g_origName[33][32];            // nome original do YaPB (volta se faltar nome no elenco)
@@ -132,6 +133,7 @@ public plugin_init()
 //    overtime_time=segundos (opcional; padrao 30)
 //    bot_difficulty=0..4 (opcional; yb_difficulty; ausente = yapb.cfg)
 //    roster_t / roster_ct=nicks separados por virgula (opcional; nomes dos bots)
+//    awp=nicks separados por virgula (opcional; esses bots nascem de AWP)
 // ---------------------------------------------------------------------------
 loadConfig()
 {
@@ -145,6 +147,7 @@ loadConfig()
     g_botLevel = -1;
     g_rosterCount[0] = 0;
     g_rosterCount[1] = 0;
+    g_awp[0] = EOS;
 
     new f = fopen(CFG_FILE, "rt");
     if (!f) {
@@ -190,6 +193,8 @@ loadConfig()
                 parseRoster(0, val);
             else if (equali(key, "roster_ct"))
                 parseRoster(1, val);
+            else if (equali(key, "awp"))
+                formatex(g_awp, charsmax(g_awp), ",%s,", val);
         }
         fclose(f);
     }
@@ -246,10 +251,24 @@ assignBotNames()
         if (g_nick[id][0] != EOS) {
             setBotName(id, g_nick[id]);
             log_amx("BOT %s -> %s (%s)", g_origName[id], g_nick[id], side == 0 ? "T" : "CT");
+            // nasceu antes de ganhar o nick: AWPer troca para a AWP ja
+            if (isAwper(id) && is_user_alive(id)) {
+                giveWeapons(id, 2, random(sizeof SEC_NAME));
+                log_amx("AWP -> %s", g_nick[id]);
+            }
         } else if (g_rosterCount[side] > 0) {
             setBotName(id, g_origName[id]);   // elenco cheio: volta ao nome do YaPB
         }
     }
+}
+
+// bot com nick do elenco listado em awp=
+bool:isAwper(id)
+{
+    if (g_awp[0] == EOS || g_nick[id][0] == EOS) return false;
+    new key[40];
+    formatex(key, charsmax(key), ",%s,", g_nick[id]);
+    return containi(g_awp, key) != -1;
 }
 
 // userinfo = placar/killfeed; netname = radio e logs do jogo (sem ClientUserInfoChanged, sem aviso no chat)
@@ -530,7 +549,7 @@ public hamSpawnPost(id)
 
         // bots: armas sorteadas; humano: o loadout escolhido no launcher
         if (is_user_bot(id))
-            giveWeapons(id, random(sizeof PRIM_NAME), random(sizeof SEC_NAME));
+            giveWeapons(id, isAwper(id) ? 2 : random(sizeof PRIM_NAME), random(sizeof SEC_NAME));   // 2 = weapon_awp
         else {
             new prim, sec;
             readLoadout(prim, sec);
