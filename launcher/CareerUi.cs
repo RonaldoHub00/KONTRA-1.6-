@@ -816,6 +816,11 @@ public class CareerPage : Grid
         if (pending != null) { Record(s, next, pending); return; }
         if (s.BotLevel == 0) { s.BotLevel = CareerEngine.DrawBotLevel(CareerEngine.CurrentEvent(c), s.Stage); Save(); }
         int idx = s.Maps.IndexOf(next) + 1;
+        if (Lobby.Current != null && Lobby.Current.IsHost) {
+            var ev = CareerEngine.CurrentEvent(c);
+            Lobby.Current.SetCareer(CareerKit.Name(s.A), s.Stage == "friendly" || ev == null ? "Amistoso" : ev.Name,
+                "Mapa " + idx + " contra " + CareerKit.Name(s.B), Data.MapName(next.Map));
+        }
         var p = SeriesBody(s);
         var line = Ui.Text("Mapa " + idx + ": " + Data.MapName(next.Map) + " — " + CareerKit.Name(s.A) + " vs " + CareerKit.Name(s.B), 30, Brushes.White);
         line.Margin = new Thickness(0, 22, 0, 2);
@@ -828,6 +833,12 @@ public class CareerPage : Grid
 
     void Launch(SeriesState s, MapGame g)
     {
+        // multiplayer: com amigos na sala, so comeca quando todos estao prontos e avisa eles para conectar
+        var lobby = Lobby.Current;
+        if (lobby != null && lobby.IsHost && lobby.HasFriends && Data.IsCsgo) {
+            if (!lobby.AllReady) { WaitReady(s, g, lobby); return; }
+            lobby.Start(g.Map);
+        }
         var p = new StackPanel();
         p.Children.Add(Ui.Text("JOGO EM ANDAMENTO", 44, Brushes.White));
         p.Children.Add(Ui.Text(Data.MapName(g.Map) + " — " + CareerKit.Name(s.A) + " vs " + CareerKit.Name(s.B), 26, CareerKit.Gray(220)));
@@ -838,6 +849,29 @@ public class CareerPage : Grid
             if (r == null || r.Aborted) { Aborted(s, g); return; }
             Record(s, g, r);
         });
+    }
+
+    // espera os amigos clicarem em Pronto; comeca sozinho quando todos estiverem prontos (ou se todos sairem)
+    void WaitReady(SeriesState s, MapGame g, Lobby lobby)
+    {
+        var list = new StackPanel();
+        var p = new StackPanel();
+        p.Children.Add(Ui.Text("ESPERANDO OS AMIGOS", 44, Brushes.White));
+        p.Children.Add(Ui.Text("A partida começa sozinha quando todos clicarem em Pronto.", 20, CareerKit.Gray(170)));
+        p.Children.Add(CareerKit.M(list, 0, 12, 0, 0));
+        Action refresh = null;
+        refresh = () => {
+            if (Nav.Current != this || Lobby.Current != lobby) { lobby.Changed -= refresh; return; }
+            if (!lobby.HasFriends || lobby.AllReady) { lobby.Changed -= refresh; Launch(s, g); return; }
+            list.Children.Clear();
+            var pl = lobby.Players();
+            for (int i = 1; i < pl.Count; i++)
+                list.Children.Add(Ui.Text(pl[i].Nick + (pl[i].Ready ? "  ·  PRONTO" : "  ·  esperando"), 24, pl[i].Ready ? CareerKit.Win : CareerKit.Gray(200)));
+        };
+        lobby.Changed += refresh;
+        Screen("PARTIDA", CareerKit.Stage(s.Stage) + "  ·  " + CareerKit.Bo(s), Framed(p),
+            CareerKit.Buttons(Ui.Button("Voltar", 26, () => { lobby.Changed -= refresh; Play(s); })));
+        refresh();
     }
 
     void Record(SeriesState s, MapGame g, MatchResult r)

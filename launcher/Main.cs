@@ -27,6 +27,7 @@ static class Program
         GC.KeepAlive(single);
         if (args.Contains("--teste")) { Environment.Exit(LoadoutPage.SelfTest(cs)); }
         if (args.Contains("--teste-mapas")) { Environment.Exit(Data.SelfTestMapNames()); }
+        if (args.Contains("--teste-lobby")) { Environment.Exit(Lobby.SelfTest()); }
         if (args.Contains("--teste-carreira")) { Data.Load(); Environment.Exit(CareerEngine.SelfTest()); } // usa os times reais
         if (!Directory.Exists(cs)) {
             MessageBox.Show("Pasta cstrike não encontrada.\nO KONTRA.exe precisa ficar na pasta do Counter-Strike 1.6.", "KONTRA 1.6");
@@ -126,6 +127,7 @@ class HomePage : Grid
 
         AddButton(left, "JOGAR CAMPEONATO", "Carreira com Suíço, playoffs e ranking", () => Nav.Go(new CareerPage()));
         AddButton(left, "PARTIDA RÁPIDA", "Amistoso 5 contra 5 em qualquer mapa", () => Nav.Go(new QuickMatchPage()));
+        AddButton(left, "MULTIPLAYER", "Campeonato com amigos pelo Radmin VPN", () => Nav.Go(new LobbyPage()));
         AddButton(left, "LOADOUT", "Armas, facas, luvas e skins", () => Nav.Go(new LoadoutPage()));
         AddButton(left, "TIMES", "Ranking dos times por rating", () => Nav.Go(new TeamsPage()));
         AddButton(left, "SAIR", "Fechar o launcher", () => Application.Current.Shutdown());
@@ -160,7 +162,7 @@ class HomePage : Grid
         g.Children.Add(arrow);
 
         var b = Ui.Card(g, false);
-        b.Width = 440; b.Margin = new Thickness(0, 0, 0, 10); b.Padding = new Thickness(18, 8, 18, 9);
+        b.Width = 440; b.Margin = new Thickness(0, 0, 0, 4); b.Padding = new Thickness(18, 8, 18, 9); // margem 4: 6 cartoes cabem em 720
         b.MouseEnter += (s, e) => { Ui.StyleCard(b, true); arrow.Foreground = Brushes.White; };
         b.MouseLeave += (s, e) => { Ui.StyleCard(b, false); arrow.Foreground = Ui.Gray(170); };
         b.MouseLeftButtonUp += (s, e) => click();

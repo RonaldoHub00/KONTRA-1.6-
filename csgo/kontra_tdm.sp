@@ -7,7 +7,8 @@
 //    match_result.ini : winner, score_t, score_ct, overtime, overtime_periods,
 //                       mvp_name, mvp_kills, player=<nick>;<T|CT>;<kills>;<deaths>
 //  Modo: casual com respawn (vira mata-mata por times), 4:00, empate -> prorrogacoes
-//  de 30 s, 1 ponto por kill e 2X a partir da 5a kill seguida. Humano sempre no T.
+//  de 30 s, 1 ponto por kill e 2X a partir da 5a kill seguida. Humanos sempre no T
+//  (multiplayer: ate 5 humanos; o T fica com 5 - humanos bots).
 //  Assumir bot com E e nativo do CS:GO.
 // ============================================================================
 #include <sourcemod>
@@ -33,6 +34,7 @@ int g_streak[MAXPLAYERS + 1], g_kills[MAXPLAYERS + 1], g_deaths[MAXPLAYERS + 1];
 bool g_mult[MAXPLAYERS + 1];
 char g_resultMsg[160];
 bool g_named[MAXPLAYERS + 1];    // bot ja recebeu o nick do elenco
+bool g_botsAdded;                // TimerAddBots ja rodou: dai em diante o T e ajustado aos humanos
 Handle g_hud;
 
 // ids do launcher (nomes do 1.6) -> armas do CS:GO
@@ -60,7 +62,7 @@ public void OnPluginStart()
 
 public void OnMapStart()
 {
-    g_started = false; g_over = false; g_otPeriod = 0;
+    g_started = false; g_over = false; g_otPeriod = 0; g_botsAdded = false;
     g_score[0] = g_score[1] = 0;
     g_resultMsg[0] = '\0';
     for (int i = 1; i <= MaxClients; i++) ResetStats(i);
@@ -83,13 +85,34 @@ public void OnConfigsExecuted()
     CreateTimer(1.0, TimerAddBots);
 }
 
-// 4 bots no T (o humano e o 5o) e 5 no CT. bot_add_t "nome" so aceita nomes do
+// 4 bots no T (o humano e o 5o) e 5 no CT; BalanceT ajusta o T se entrarem mais humanos. bot_add_t "nome" so aceita nomes do
 // botprofile.db, entao os bots entram com nome padrao e o plugin troca pelo elenco.
 public Action TimerAddBots(Handle t)
 {
     for (int i = 0; i < 4; i++) ServerCommand("bot_add_t");
     for (int i = 0; i < 5; i++) ServerCommand("bot_add_ct");
+    g_botsAdded = true;
     return Plugin_Stop;
+}
+
+// T = humanos + bots = 5: tira ou poe 1 bot por segundo (o host conta como humano mesmo carregando)
+void BalanceT()
+{
+    if (!g_botsAdded || g_over) return;
+    int humans = 0, bots = 0, last = 0;
+    for (int c = 1; c <= MaxClients; c++) {
+        if (!IsClientInGame(c) || IsClientSourceTV(c)) continue;
+        if (!IsFakeClient(c)) humans++;
+        else if (GetClientTeam(c) == CS_TEAM_T) { bots++; if (!last || !g_named[c]) last = c; }
+    }
+    if (humans < 1) humans = 1;
+    int want = humans >= 5 ? 0 : 5 - humans;
+    if (bots > want && last) {
+        // baixa a cota antes de chutar, senao o CS:GO repoe o bot
+        ConVar q = FindConVar("bot_quota");
+        if (q != null && q.IntValue > 0) q.IntValue = q.IntValue - 1;
+        KickClientEx(last);
+    } else if (bots < want) ServerCommand("bot_add_t");
 }
 
 // da a cada bot sem nick o primeiro nick livre do elenco do time dele
@@ -386,6 +409,7 @@ public void EvDeath(Event e, const char[] name, bool dontBroadcast)
 
 public Action TimerTick(Handle t)
 {
+    BalanceT();
     NameBots();
     // humano sempre no T e vivo (o menu de time fica desligado)
     for (int i = 1; i <= MaxClients; i++) {

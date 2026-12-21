@@ -41,6 +41,9 @@ public static class MatchRunner
         BotLevel = 0;
         if (File.Exists(resultPath)) File.Delete(resultPath);
 
+        // multiplayer: amigos conectados na sala -> vagas para ate 5 humanos alem dos bots
+        var lobby = Lobby.Current;
+        bool friends = lobby != null && lobby.IsHost && lobby.HasFriends;
         Process game;
         try {
             game = Data.IsCsgo
@@ -48,7 +51,7 @@ public static class MatchRunner
                 ? Process.Start(new ProcessStartInfo {
                     FileName = Path.Combine(Data.CsgoDir, "csgo.exe"),
                     WorkingDirectory = Data.CsgoDir,
-                    Arguments = "-insecure -novid -console -nojoy -high +mat_queue_mode 2 +game_type 0 +game_mode 0 +maxplayers 10 +map " + map,
+                    Arguments = "-insecure -novid -console -nojoy -high +mat_queue_mode 2 +game_type 0 +game_mode 0 " + (friends ? "+maxplayers 16 +sv_lan 0" : "+maxplayers 10") + " +map " + map,
                     UseShellExecute = false
                 })
                 // 1.6: maxplayers 11 porque o YaPB deixa 1 vaga livre, entao 5x5 precisa de 11
@@ -78,6 +81,23 @@ public static class MatchRunner
                 done(r);
             }));
         }) { IsBackground = true }.Start();
+    }
+
+    // Convidado do multiplayer: abre o CS:GO e conecta no servidor do anfitriao (o plugin e a carreira rodam so la).
+    // -insecure nao e exigido para entrar num servidor inseguro, mas deixa o cliente igual ao anfitriao.
+    public static void Join(string hostIp, string map)
+    {
+        if (!Data.IsCsgo) { MessageBox.Show("O multiplayer precisa do CS:GO legacy configurado no launcher.", "KONTRA 1.6"); return; }
+        try {
+            Process.Start(new ProcessStartInfo {
+                FileName = Path.Combine(Data.CsgoDir, "csgo.exe"),
+                WorkingDirectory = Data.CsgoDir,
+                Arguments = "-insecure -novid -console -nojoy -high +mat_queue_mode 2 +connect " + hostIp + ":27015",
+                UseShellExecute = false
+            });
+        } catch (Exception e) {
+            MessageBox.Show("Não consegui abrir o CS:GO:\n" + e.Message, "KONTRA 1.6");
+        }
     }
 
     // Espera ate 20 s o jogo aparecer e depois ate ele fechar
