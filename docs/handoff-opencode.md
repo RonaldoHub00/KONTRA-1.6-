@@ -29,9 +29,10 @@ REGRAS
 - Testar no jogo e ler os logs (csgo\addons\sourcemod\logs, cstrike\addons\amxmodx\logs) antes de dizer que funciona.
 
 ONDE PAREI (atualize esta lista)
-- Em andamento: dinheiro/prêmios, mercado de transferências, amistosos, torneios FACEIT e Gamers Club,
-  perfil e ranking de jogadores, fotos dos jogadores (E:\PACK DE EDIÇÃO CS\Players), página do campeonato
-  ao clicar no calendário, AWPers reais de AWP. Confira com `git log` e `git status` o que já entrou.
+- Pronto e commitado: dinheiro/prêmios, mercado, amistosos, FACEIT/Gamers Club (18 eventos por temporada),
+  perfis e ranking de jogadores, fotos, página do campeonato, AWPers reais de AWP. Ainda NÃO testado com o
+  launcher novo aberto pelo usuário nem dentro do jogo.
+- Limite conhecido: só a temporada atual fica salva (sem histórico de temporadas passadas).
 - Pendente de teste no jogo: skins do CS:GO após a correção do SteamID; braços da arma primária; FPS
   (logos SVG mais leves e -high/mat_queue_mode 2 já aplicados).
 - Estágio 4 do pedido original: README completo em português e checklist de testes em docs/.
