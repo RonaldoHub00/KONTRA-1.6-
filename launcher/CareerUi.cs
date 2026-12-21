@@ -137,6 +137,7 @@ static class CareerKit
             case "qf": return "Quartas de final";
             case "sf": return "Semifinal";
             case "third": return "Disputa de 3º lugar";
+            case "friendly": return "Amistoso";
             default: return "Grande final";
         }
     }
@@ -224,7 +225,7 @@ static class CareerKit
 
     public static string TierText(EventState ev)
     {
-        if (ev.Tier <= 0) return ev.IsMajor ? "Major" : "";
+        if (ev.Tier <= 0) return ev.IsMajor ? "Major" : "Amador  ☆☆☆";
         int t = Math.Min(3, ev.Tier);
         return "Tier " + t + "  " + new string('★', t) + new string('☆', 3 - t);
     }
@@ -261,11 +262,13 @@ static class CareerKit
             case "THUNDERPICK": top = Color.FromRgb(138, 78, 236); bottom = Color.FromRgb(62, 26, 134); glyph = "M6,0 L1,6 H4.5 L3.5,10 L9,4 H5.5 Z"; break;
             case "RIVALS": top = Color.FromRgb(232, 30, 108); bottom = Color.FromRgb(124, 0, 54); glyph = "M0,0 H4 L9,5 L4,10 H0 L5,5 Z"; break;
             case "MAJOR": top = Color.FromRgb(255, 222, 120); bottom = Color.FromRgb(190, 136, 30); glyph = "M5,0 L6.2,3.6 L10,3.8 L7,6.1 L8.1,9.8 L5,7.6 L1.9,9.8 L3,6.1 L0,3.8 L3.8,3.6 Z"; dark = true; break;
+            case "FACEIT": top = Color.FromRgb(255, 106, 20); bottom = Color.FromRgb(168, 50, 0); glyph = "M10,0 L0,4.5 L5.5,5 L4,10 Z"; break;
+            case "GAMERSCLUB": top = Color.FromRgb(30, 150, 220); bottom = Color.FromRgb(16, 150, 96); glyph = "M5,0 L10,2 V5.5 C10,8 7.5,9.4 5,10 C2.5,9.4 0,8 0,5.5 V2 Z"; break;
             default: top = Color.FromRgb(96, 104, 116); bottom = Color.FromRgb(48, 54, 64); glyph = "M1,1 H9 V9 H1 Z"; break;
         }
         Brush ink = dark ? (Brush)new SolidColorBrush(Color.FromRgb(40, 28, 6)) : Brushes.White;
         var icon = new Path { Data = Geometry.Parse(glyph), Fill = ink, Stretch = Stretch.Uniform, Width = h * 0.42, Height = h * 0.42, Margin = new Thickness(0, 0, h * 0.18, 0) };
-        var txt = Ui.Text(brand, h * 0.5, ink);
+        var txt = Ui.Text(brand == "GAMERSCLUB" ? "GAMERS CLUB" : brand, h * 0.5, ink);
         var b = new Border {
             Height = h, CornerRadius = new CornerRadius(h * 0.24), Padding = new Thickness(h * 0.3, 0, h * 0.32, 0),
             Background = new LinearGradientBrush(top, bottom, 90), BorderBrush = new SolidColorBrush(Color.FromArgb(110, 255, 255, 255)), BorderThickness = new Thickness(1),
@@ -307,19 +310,28 @@ static class CareerKit
         };
     }
 
-    // ---- jogadores: avatar redondo com as iniciais (sem fotos)
+    // ---- jogadores: foto redonda (Data.PlayerPhoto) ou avatar com as iniciais
     static readonly Color[] AvatarColors = {
         Color.FromRgb(70, 110, 170), Color.FromRgb(150, 80, 70), Color.FromRgb(70, 140, 110), Color.FromRgb(130, 90, 160),
         Color.FromRgb(160, 120, 60), Color.FromRgb(60, 130, 150), Color.FromRgb(140, 70, 110),
     };
 
-    public static FrameworkElement Avatar(string nick, double size)
+    public static FrameworkElement Avatar(string nick, double size, string teamId = null)
     {
         string n = nick ?? "?";
+        var g = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        ImageSource photo = null;
+        try { photo = Data.PlayerPhoto(teamId, n); } catch (Exception) { }
+        if (photo != null) {
+            g.Children.Add(new Ellipse {
+                Fill = new ImageBrush(photo) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top },
+                Stroke = new SolidColorBrush(Color.FromArgb(160, 255, 255, 255)), StrokeThickness = Math.Max(1, size / 32)
+            });
+            return g;
+        }
         int hash = 0;
         foreach (char ch in n) hash = (hash * 31 + ch) & 0xffff;
         var col = AvatarColors[hash % AvatarColors.Length];
-        var g = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
         g.Children.Add(new Ellipse {
             Fill = new LinearGradientBrush(Color.FromRgb((byte)Math.Min(255, col.R + 50), (byte)Math.Min(255, col.G + 50), (byte)Math.Min(255, col.B + 50)), Color.FromRgb((byte)(col.R / 2), (byte)(col.G / 2), (byte)(col.B / 2)), 90),
             Stroke = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)), StrokeThickness = Math.Max(1, size / 32)
@@ -342,6 +354,46 @@ static class CareerKit
         }
         return Data.Teams.Where(x => x.Players != null).SelectMany(x => x.Players).FirstOrDefault(x => string.Equals(x.Nick, nick, StringComparison.OrdinalIgnoreCase));
     }
+
+    // Elenco atual do time (transferencias em c.Rosters); no meu time o 5º jogador vira o humano
+    public static List<Player> Roster(string teamId, CareerState c)
+    {
+        var t = teamId == null ? null : Data.Find(teamId);
+        List<string> nicks;
+        List<Player> list;
+        if (c != null && c.Rosters != null && c.Rosters.TryGetValue(teamId ?? "", out nicks))
+            list = nicks.Select(n => FindPlayer(n, teamId) ?? new Player { Nick = n, Name = n }).ToList();
+        else list = t == null || t.Players == null ? new List<Player>() : t.Players.ToList();
+        if (c != null && teamId == c.MyTeam && !string.IsNullOrEmpty(Data.HumanNick)) {
+            var me = new Player { Nick = Data.HumanNick, Name = "Você", Country = t == null ? null : t.Country, Role = "" };
+            if (list.Count >= 5) list[4] = me; else list.Add(me);
+        }
+        return list;
+    }
+
+    public static bool IsHuman(string nick)
+    {
+        return nick != null && string.Equals(nick, Data.HumanNick, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsAwp(Player p) { return p != null && string.Equals(p.Role, "AWP", StringComparison.OrdinalIgnoreCase); }
+
+    // Selo pequeno "AWP"
+    public static FrameworkElement AwpBadge(double h)
+    {
+        return new Border {
+            Height = h, Padding = new Thickness(h * 0.3, 0, h * 0.3, 0), CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center,
+            Background = new LinearGradientBrush(Color.FromRgb(120, 200, 90), Color.FromRgb(50, 120, 40), 90), ToolTip = "AWPer do time",
+            Child = Center(Ui.Text("AWP", h * 0.7, Brushes.White))
+        };
+    }
+
+    static readonly System.Globalization.CultureInfo PtBr = new System.Globalization.CultureInfo("pt-BR");
+    public static string Money(long v) { return (v < 0 ? "-$ " : "$ ") + Math.Abs(v).ToString("#,0", PtBr); }
+
+    public static void OpenPlayer(string nick, CareerState c) { if (c != null && nick != null) Nav.Go(new HltvPlayerPage(nick, c)); }
+
+    public static void OpenEvent(EventState ev, CareerState c) { if (ev != null) Nav.Go(new HltvEventPage(ev, c)); }
 
     public static Brush RatingBrush(double r)
     {
@@ -391,6 +443,7 @@ public class CareerPage : Grid
     static readonly string[][] Tabs = {
         new[] { "partida", "Partida" }, new[] { "chave", "Chave" }, new[] { "ranking", "Ranking" },
         new[] { "stats", "Estatísticas" }, new[] { "time", "Meu time" }, new[] { "calendario", "Calendário" },
+        new[] { "mercado", "Mercado" }, new[] { "amistosos", "Amistosos" },
     };
 
     public CareerPage() { Saves(); }
@@ -516,7 +569,10 @@ public class CareerPage : Grid
         var mine = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 18, 0) };
         mine.Children.Add(CareerKit.T(CareerKit.Name(me), 22, Brushes.White));
         mine.Children.Add(CareerKit.T(Status(ev, me), 15, CareerKit.Gray(165)));
-        var right = CareerKit.HRow(CareerKit.Logo(me, 44), mine, CareerKit.M(Ui.Button("Carreiras", 18, Saves), 0, 0, 8, 0), Ui.Button("Menu", 18, Nav.Home));
+        var cash = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 22, 0) };
+        cash.Children.Add(CareerKit.T("CAIXA", 12, CareerKit.Gray(150)));
+        cash.Children.Add(CareerKit.T(CareerKit.Money(c.Money), 24, c.Money < 0 ? CareerKit.Lose : CareerKit.Gold));
+        var right = CareerKit.HRow(cash, CareerKit.Logo(me, 44), mine, CareerKit.M(Ui.Button("Carreiras", 18, Saves), 0, 0, 8, 0), Ui.Button("Menu", 18, Nav.Home));
         var head = CareerKit.Cols(new double[] { -1, 0 }, left, right);
         head.Margin = new Thickness(30, 18, 30, 0); head.Height = 80; head.VerticalAlignment = VerticalAlignment.Top;
         Ui.AnimateIn(head, 0);
@@ -535,6 +591,8 @@ public class CareerPage : Grid
             case "stats": body = HltvPages.Stats(c, ev); break;
             case "time": body = TeamProfilePage.Body(me, c); break;
             case "calendario": body = HltvPages.Calendar(c); break;
+            case "mercado": body = HltvMarket.Market(c, () => { Save(); Hub(); }); break;
+            case "amistosos": body = HltvMarket.Friendlies(c, Friendly); break;
             default: body = MatchTab(ev, s); break;
         }
         body.Margin = new Thickness(30, 156, 30, 16);
@@ -542,6 +600,14 @@ public class CareerPage : Grid
     }
 
     void Profile(string id) { Nav.Go(new TeamProfilePage(id, c)); }
+
+    // Amistoso aceito: MD1 com bots medios, mesmo fluxo da partida normal (sorteio do mapa -> jogo -> resultado)
+    void Friendly(SeriesState s)
+    {
+        s.BotLevel = 3;
+        Save();
+        Veto(s);
+    }
 
     static string Status(EventState ev, string me)
     {
@@ -739,7 +805,8 @@ public class CareerPage : Grid
         if (w[0] >= need || w[1] >= need || next == null) {
             // o motor conta mapa sem vencedor como jogado: tira o decisivo que sobrou
             s.Maps.RemoveAll(m => m.Winner == null);
-            CareerEngine.ReportMySeries(c, s);
+            if (s.Stage == "friendly") CareerEngine.ReportFriendly(c, s);
+            else CareerEngine.ReportMySeries(c, s);
             Save();
             SeriesResult(s);
             return;
